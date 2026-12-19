@@ -25,7 +25,7 @@ def blade_pattern(d, rows, skin, ud, path):
 
 
 def wrap_dimensions(d, skin):
-    """Uniform radial build along the taper and equal straight end lands."""
+    """Uniform radial build over the entire tapered bore."""
     from math import pi, sqrt
 
     layup = d.layup

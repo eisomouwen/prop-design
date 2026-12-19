@@ -1,0 +1,32 @@
+# Historical design point, illustrative hub envelope
+speed_m_s = 8.0
+thrust_n = 410
+rpm = 1750
+blades = 2
+diameter_mm = 260
+hub_mm = 55
+panels = 70
+stress_x_mpa = 75
+stress_y_mpa = 75
+thickness_factor = 1.5
+stations = 12
+smoothing = "gaussian"
+rho = 1000
+viscosity_m2_s = 1.268e-6
+
+# Illustrative local absolute water pressure minus vapour pressure
+pressure_margin_pa = 100000
+
+[taper]
+max_diameter_mm = 26.5
+half_angle_deg = 3.3
+length_mm = 26
+
+[layup]
+# Example net length, not a strength recommendation
+tow_length_m = 30.0
+tow_tex = 800
+fibre_volume_fraction = 0.60
+density_g_cm3 = 1.80
+ud_g_m2 = 200
+twill_g_m2 = 200

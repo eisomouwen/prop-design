@@ -6,9 +6,9 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Taper:
-    max_diameter_mm: float = 30
+    max_diameter_mm: float = 26.5
     half_angle_deg: float = 3.3
-    length_mm: float = 30
+    length_mm: float = 26
 
     @property
     def small_mm(self):
@@ -83,11 +83,8 @@ class Design:
             raise ValueError("Invalid trailing gap")
         if self.smoothing not in ("gaussian", "wytse"):
             raise ValueError("smoothing must be gaussian or wytse")
-        if (
-            self.hub_length_mm is not None
-            and not t.length_mm <= self.hub_length_mm < math.inf
-        ):
-            raise ValueError("Hub length must accommodate the taper")
+        if self.hub_length_mm is not None and self.hub_length_mm != t.length_mm:
+            raise ValueError("Hub and taper lengths must match. Remove hub_length_mm")
         if (
             type(self.panels) != int
             or self.panels < 5

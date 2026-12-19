@@ -20,7 +20,7 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         thickness = thickness or d.layup.thicknesses
     elif (output / "hub-wrap.step").exists():
         raise ValueError("Choose a fresh output directory to avoid mixing layups")
-    if not thickness and (output / "ud-blade.dxf").exists():
+    if (output / "ud-blade.dxf").exists():
         raise ValueError(
             "Choose another output directory to avoid mixing designs with an old UD blank"
         )
@@ -48,6 +48,8 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         "surface_g_m2": d.layup.twill_g_m2 if d.layup else 200,
         "surface_deg": 45,
         "screening_only": True,
+        "analysis_scope": "Nominal solver sections before CAD fairing and root transition",
+        "min_root_axial_scale": min(row["root_axial_scale"] for row in rows),
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
@@ -62,7 +64,16 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         if thickness:
             if d.layup:
                 summary["reinforcement"] = reinforcement(d, prop, *thickness, folder)
-            blade_pattern(d, rows, *thickness, folder / "ud-blade.dxf")
+                from .patterns import charge, surface_pdf, ud_pdf
+
+                surface_pdf(folder, d, blade)
+                if d.blades == 2:
+                    coords = charge(
+                        d, rows, blade, *thickness, summary["reinforcement"]
+                    )
+                    ud_pdf(folder, *coords, d)
+            else:
+                blade_pattern(d, rows, *thickness, folder / "single-blade-stock.dxf")
             summary.update(surface_cured_mm=thickness[0], ud_cured_mm=thickness[1])
         with (folder / "sections.csv").open("w", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=rows[0].keys())

@@ -35,13 +35,20 @@ from source. The macOS header maps its two C11 initialization primitives to
 pthread_once. No external XFOIL executable or private profile data is required.
 
 Copy the example TOML for each boat. Specify advance speed at the propeller,
-total thrust, RPM, diameter and blade count. Hub length defaults
-to taper length. The 44 mm example hub accommodates the thicker blade roots.
-It centers the 30 mm taper between straight bore extensions of 7 mm at each
-end, each matching its adjacent taper diameter. The bore narrows along +Z.
-The angle is measured from the axis. Confirm the shaft shoulder and bolt
-clearances before adapting the example. There are no fillets, fastener
-details or machining allowances.
+total thrust, RPM, diameter and blade count. Hub length equals taper
+length. The 26 mm long cone narrows along +Z from 26.50 to 23.502 mm
+at a 3.3 degree half-angle. On a nominal 27 mm shaft of the same length and
+angle this shifts the propeller 4.34 mm toward the threaded end. Verify
+thread engagement and washer seating against the actual hardware. There
+are no fastener features, machining allowances or cylindrical bore lands.
+
+The blade uses a cubic B-spline control net with a continuous leading edge
+and a separate trailing face. Its control sections approximate the nominal
+profiles. To fit the 26 mm hub the axial dimension of the innermost controls
+is scaled down and blended into the blade. See `root_axial_scale` in
+`sections.csv`. The hydrodynamic and stress results describe the original
+solver sections before these CAD changes. Recheck the manufactured shape
+before using these predictions for design decisions.
 
 ## OpenProp and profile selection
 
@@ -98,18 +105,32 @@ drag and finite-station integration differ from the lifting-line assumptions.
 - `propeller.step` and `blade.step` are reimported and checked for volume,
   validity and one solid each. The first blade spans +X with its leading
   edge toward +Y and +Z.
-- Optional `--cured-mm SURFACE UD` takes measured cured thicknesses per ply
-  in mm and writes `ud-blade.dxf`. Use a separate output directory per run.
+- With a layup, `surface-ply.pdf` gives a twill wrap for each blade, a barrel
+  and two hub ends. Blade contours include 5 mm trim. The 45 degree markers
+  refer to the weave relative to the blade span. The pattern approximates
+  development by surface arc lengths and requires a dry fit.
+- For two blades, `ud-plies.pdf` has two full-scale vector pages. Cut one of
+  each, fibres parallel to the arrow. Route A around +Y and B around -Y.
+  The hub marks are references, never cuts. Alternatively print `ud-a4.pdf`
+  at actual size, align the registration crosses and use the joined paper
+  template twice. Check the 100 mm scale before cutting or projecting.
+- Optional `--cured-mm SURFACE UD` overrides thicknesses. Use a fresh
+  directory for each configuration.
 
 ## Rolled UD stock
 
-The layup assumption is one 200 g/m² surface ply at 45° over solid longitudinal
-UD. At each station the estimated UD width equals (section area − perimeter ×
-cured surface thickness) / cured UD thickness. The DXF is one blade's volume
-estimate with fibres along X, starting at the hub OD. It excludes the hub,
-bore routing, surface drape and process losses. It cannot be used as a continuous
-tip-to-tip cutting template. That requires the fibre path around the taper,
-measured compaction and mould trials to characterize redistribution.
+Each of two continuous tip-to-tip pieces contains half the net UD volume.
+The blade widths follow the CAD cross-section minus a first-order skin
+allowance. A tangent-arc-tangent path follows each side of the wrap at
+the estimated centre of the remaining radial space. The hub width blends
+into the blades and is normalized to the remaining hub volume. These are
+trial patterns. Actual cloth shear, flow and path length need mould trials.
+
+The reference case with 10 m of tow requires 1646 mm of cross-fibre width.
+For a separate 1 m stock-fit study run
+`prop-design examples/scout-30m.toml -o output/scout-30m`. The 30 m
+winding gives two 928.4 by 283.6 mm pieces. This changes fibre allocation
+between the winding and UD. No strength qualification is implied.
 
 ## Hub winding and stock estimate
 
@@ -121,8 +142,7 @@ defaults correspond to the 12K Grafil 34-700 example in the
 [Easy Composites CF-UD-200](https://www.easycomposites.eu/200g-unidirectional-carbon-fibre-cloth)
 uses the 24K version. Verify density for the actual twill and tow.
 
-The model assumes a uniform radial build over the taper and both cylindrical
-lands. Blade UD passes outside the winding. The wrap volume equals dry mass
+The model assumes a uniform radial build over the full taper. Blade UD passes outside the winding. The wrap volume equals dry mass
 divided by fibre density and target fibre volume fraction. At 60% and
 1.80 g/cm³ each 200 g/m² ply contributes 0.185 mm. The same density and
 compaction are assumed for all reinforcements. Measured `--cured-mm` values

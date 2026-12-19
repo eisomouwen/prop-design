@@ -84,6 +84,12 @@ def test_variable_section_step(tmp_path):
 
     result = run(D, tmp_path)
     assert result["selected"]["method"] == "OpenProp"
+    data = result["reinforcement"]
+    assert data["ud_plies"] == 2
+    assert data["ud_each_m2"] * 2 == pytest.approx(data["ud_m2"])
+    assert data["ud_length_mm"] > D.diameter_mm
+    for name in ("surface-ply.pdf", "ud-plies.pdf", "ud-a4.pdf"):
+        assert (tmp_path / name).read_bytes().startswith(b"%PDF")
     assert result["propeller_mm3"] > D.blades * result["blade_mm3"]
     assert len((tmp_path / "profiles.csv").read_text().splitlines()) == 201
     assert len((tmp_path / "circulation.csv").read_text().splitlines()) == D.panels + 1
@@ -100,7 +106,18 @@ def test_wrap_volume_and_limits():
     data = wrap_dimensions(D, skin)
     assert data["tow_dry_g"] == 8
     b = data["radial_build_mm"]
-    mean = (30 + D.taper.small_mm) / 4
-    assert pi * 44 * b * (2 * mean + b) == pytest.approx(8000 / (1.8 * 0.6))
+    mean = (26.5 + D.taper.small_mm) / 4
+    assert pi * 26 * b * (2 * mean + b) == pytest.approx(8000 / (1.8 * 0.6))
     with pytest.raises(ValueError, match="no radial space"):
         wrap_dimensions(replace(D, layup=replace(D.layup, tow_length_m=500)), skin)
+
+
+def test_full_length_taper():
+    from prop_design.geometry import bore_solid
+
+    bore = bore_solid(D)
+    assert sorted(f.geomType() for f in bore.Faces()) == ["CONE", "PLANE", "PLANE"]
+    assert bore.BoundingBox().zlen == pytest.approx(26)
+    assert D.taper.small_mm == pytest.approx(23.501699)
+    with pytest.raises(ValueError, match="must match"):
+        replace(D, hub_length_mm=44)

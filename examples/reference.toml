@@ -5,7 +5,6 @@ rpm = 1750
 blades = 2
 diameter_mm = 260
 hub_mm = 55
-hub_length_mm = 44
 panels = 70
 stress_x_mpa = 75
 stress_y_mpa = 75
@@ -19,9 +18,9 @@ viscosity_m2_s = 1.268e-6
 pressure_margin_pa = 100000
 
 [taper]
-max_diameter_mm = 30
+max_diameter_mm = 26.5
 half_angle_deg = 3.3
-length_mm = 30
+length_mm = 26
 
 [layup]
 # Example net length, not a strength recommendation

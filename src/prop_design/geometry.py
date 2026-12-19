@@ -9,7 +9,7 @@ from xfoil_c import XFoil
 from .foil import shape
 
 
-def section_wire(radius, row, foil):
+def coordinates(row, foil):
     if "xx" in row:
         foil = shape(row["xx"], row["camber"], row.get("gap_ratio"))
     angle = radians(row["pitch_deg"])
@@ -18,16 +18,72 @@ def section_wire(radius, row, foil):
     v = foil.y * c
     y = -u * cos(angle) - v * sin(angle)
     z = -u * sin(angle) + v * cos(angle)
-    points = [cq.Vector(radius, a, b) for a, b in zip(y, z)]
-    nose = int(np.argmin(foil.x))
-    edges = [
-        cq.Edge.makeSpline(points[: nose + 1]),
-        cq.Edge.makeSpline(points[nose:]),
-        cq.Edge.makeLine(points[-1], points[0]),
-    ]
-    wire = cq.Wire.assembleEdges(edges)
-    row.update(area_mm2=cq.Face.makeFromWires(wire).Area(), perimeter_mm=wire.Length())
-    return wire
+    return np.column_stack((y, z))
+
+
+def surface(net):
+    """Clamped cubic control net with a linear option for the trailing edge."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.Geom import Geom_BSplineSurface
+    from OCP.gp import gp_Pnt
+    from OCP.TColgp import TColgp_Array2OfPnt
+    from OCP.TColStd import TColStd_Array1OfInteger, TColStd_Array1OfReal
+
+    def axis(n):
+        degree = min(3, n - 1)
+        size = n - degree + 1
+        knots = TColStd_Array1OfReal(1, size)
+        mult = TColStd_Array1OfInteger(1, size)
+        for k in range(1, size + 1):
+            knots.SetValue(k, float(k - 1))
+            mult.SetValue(k, degree + 1 if k in (1, size) else 1)
+        return knots, mult, degree
+
+    nu, nv = net.shape[:2]
+    poles = TColgp_Array2OfPnt(1, nu, 1, nv)
+    for i, j in np.ndindex(nu, nv):
+        poles.SetValue(i + 1, j + 1, gp_Pnt(*net[i, j]))
+    u, mu, du = axis(nu)
+    v, mv, dv = axis(nv)
+    spline = Geom_BSplineSurface(poles, u, v, mu, mv, du, dv)
+    return cq.Face(BRepBuilderAPI_MakeFace(spline, 1e-7).Face())
+
+
+def control_net(d, rows, foil=None):
+    root, tip = d.hub_mm / 2, d.diameter_mm / 2
+    r = np.array([row["radius_mm"] for row in rows])
+    sections = np.array([coordinates(row, foil) for row in rows])
+    # Extrapolate the last slope instead of flattening the last half panel.
+    end = sections[-1] + (sections[-1] - sections[-2]) * (tip + 1 - r[-1]) / (
+        r[-1] - r[-2]
+    )
+    # Preserve positive trailing-edge gap and a non-collapsed tip.
+    if np.ptp(end[:, 0]) < 0.45 * np.ptp(sections[-1, :, 0]):
+        end = sections[-1]
+    width = np.max(abs(sections[0, :, 0]))
+    if width >= root:
+        raise ValueError("Blade root exceeds hub diameter")
+    inset = np.sqrt(root**2 - width**2) - 0.25
+    if inset <= d.taper.max_diameter_mm / 2:
+        raise ValueError("Insufficient clearance between root and bore")
+    r = np.r_[inset, r, tip + 1]
+    sections = np.concatenate(([sections[0]], sections, [end]))
+    # Ease the blade into the shorter hub while leaving washer faces clear.
+    half = d.taper.length_mm / 2
+    limit = half - 0.6
+    factor = min(1.0, limit / np.max(abs(sections[:2, :, 1])))
+    if factor < 0.5:
+        raise ValueError("Root too tall for the specified taper")
+    blend = np.clip((r - r[1]) / (0.23 * (tip - root)), 0, 1)
+    scale = factor + (1 - factor) * blend**2 * (3 - 2 * blend)
+    sections[:, :, 1] *= scale[:, None]
+    for i, row in enumerate(rows, 1):
+        row["root_axial_scale"] = float(scale[i])
+        if np.arctan2(np.max(abs(sections[i, :, 0])), r[i]) >= pi / d.blades:
+            raise ValueError("Blade exceeds its angular sector")
+    return np.concatenate(
+        (np.broadcast_to(r[:, None, None], sections.shape[:2] + (1,)), sections), axis=2
+    )
 
 
 def build(d, profile, rows):
@@ -38,30 +94,34 @@ def build(d, profile, rows):
         xf.naca(profile)
         xf.repanel()
         foil = xf.airfoil
-    root = d.hub_mm / 2
-    tip = d.diameter_mm / 2
-    t = d.taper
-    envelope = (d.hub_length_mm or t.length_mm) / 2
-    # Bury the complete root section inside the hub for a boolean union.
-    start = section_wire(0, rows[0], foil).BoundingBox()
-    width = max(abs(start.ymin), abs(start.ymax))
-    if width >= root or max(abs(start.zmin), abs(start.zmax)) >= envelope:
-        raise ValueError("Root section too large for hub")
-    inset = (root**2 - width**2) ** 0.5 - 0.25
-    if inset <= t.max_diameter_mm / 2:
-        raise ValueError("Insufficient clearance between root and bore")
-    wires = [section_wire(inset, rows[0], foil)]
+    root, tip = d.hub_mm / 2, d.diameter_mm / 2
+    envelope = d.taper.length_mm / 2
+    net = control_net(d, rows, foil)
+    skin = surface(net)
+    back = surface(net[:, [0, -1]])
+    faces = [skin, back]
+    for x in net[[0, -1], 0, 0]:
+        edges = [
+            e
+            for face in (skin, back)
+            for e in face.Edges()
+            if abs(e.Center().x - x) < 1e-6
+        ]
+        faces.append(cq.Face.makeFromWires(cq.Wire.assembleEdges(edges)))
+    blank = cq.Solid.makeSolid(cq.Shell.makeShell(faces))
+    if blank.Volume() < 0:
+        blank = cq.Solid(blank.wrapped.Reversed())
+    if not blank.isValid():
+        raise ValueError("Invalid blade surface")
+    # Sample the actual CAD surface for laminate development.
     for row in rows:
-        wire = section_wire(row["radius_mm"], row, foil)
-        box = wire.BoundingBox()
-        if (
-            np.arctan2(max(abs(box.ymin), abs(box.ymax)), row["radius_mm"])
-            >= pi / d.blades
-        ):
-            raise ValueError("Blade exceeds its angular sector")
-        wires.append(wire)
-    wires.append(section_wire(tip + 1, rows[-1], foil))
-    blank = cq.Solid.makeLoft(wires)
+        section = section_points(skin, row["radius_mm"])
+        y, z = section[:, 1:].T
+        row.update(
+            area_mm2=abs(y @ np.roll(z, 1) - z @ np.roll(y, 1)) / 2,
+            perimeter_mm=np.linalg.norm(np.diff(section, axis=0), axis=1).sum()
+            + np.linalg.norm(section[-1] - section[0]),
+        )
 
     def cylinder(r):
         return cq.Solid.makeCylinder(r, 2 * d.diameter_mm, (0, 0, -d.diameter_mm))
@@ -75,19 +135,24 @@ def build(d, profile, rows):
 
 
 def bore_solid(d, offset=0):
-    """Expand the taper and both lands by a constant radial distance."""
+    """Single cone over the full hub length, with no cylindrical lands."""
     t = d.taper
-    half = t.length_mm / 2
-    envelope = (d.hub_length_mm or t.length_mm) / 2
-    bore = cq.Solid.makeCone(
-        t.max_diameter_mm / 2 + offset, t.small_mm / 2 + offset, 2 * half, (0, 0, -half)
+    return cq.Solid.makeCone(
+        t.max_diameter_mm / 2 + offset,
+        t.small_mm / 2 + offset,
+        t.length_mm,
+        (0, 0, -t.length_mm / 2),
     )
-    if envelope > half:
-        for z, diameter in [(-envelope, t.max_diameter_mm), (half, t.small_mm)]:
-            bore = bore.fuse(
-                cq.Solid.makeCylinder(diameter / 2 + offset, envelope - half, (0, 0, z))
-            )
-    return bore
+
+
+def section_points(face, x):
+    from OCP.BRep import BRep_Tool
+    from scipy.optimize import brentq
+
+    spline = BRep_Tool.Surface_s(face.wrapped)
+    u0, u1, v0, v1 = spline.Bounds()
+    u = brentq(lambda p: spline.Value(p, v0).X() - x, u0, u1)
+    return np.array([spline.Value(u, v).Coord() for v in np.linspace(v0, v1, 321)])
 
 
 def export_checked(shape, path):

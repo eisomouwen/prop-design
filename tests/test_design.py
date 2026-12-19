@@ -2,7 +2,6 @@ from dataclasses import replace
 from math import pi
 from pathlib import Path
 
-import ezdxf
 import pytest
 
 from prop_design.cli import run
@@ -20,7 +19,8 @@ def test_thrust():
 
 
 @pytest.mark.parametrize(
-    "change", [{"rpm": 0}, {"blades": 1}, {"hub_mm": 30}, {"taper": Taper(30, 40, 30)}]
+    "change",
+    [{"rpm": 0}, {"blades": 1}, {"hub_mm": 26.5}, {"taper": Taper(30, 40, 30)}],
 )
 def test_bad_input(change):
     with pytest.raises(ValueError):
@@ -28,17 +28,17 @@ def test_bad_input(change):
 
 
 def test_step_and_stock(tmp_path):
-    d = replace(D, hub_length_mm=30, profiles=["4412"], lift_coefficients=[0.8])
+    d = replace(D, profiles=["4412"], lift_coefficients=[0.8])
     result = run(d, tmp_path, (0.2, 0.15), preliminary=True)
-    assert result["bore_small_mm"] == pytest.approx(26.54, abs=0.01)
+    assert result["bore_small_mm"] == pytest.approx(23.502, abs=0.01)
     assert 0 < result["selected"]["efficiency"] < 1
     assert result["selected"]["cavitation_risk"]
-    r, R = result["bore_small_mm"] / 2, 15
-    hub = pi * 30 * ((d.hub_mm / 2) ** 2 - (R * R + R * r + r * r) / 3)
+    r, R = result["bore_small_mm"] / 2, 13.25
+    hub = pi * 26 * ((d.hub_mm / 2) ** 2 - (R * R + R * r + r * r) / 3)
     assert result["propeller_mm3"] == pytest.approx(
         hub + d.blades * result["blade_mm3"], rel=0.001
     )
-    assert ezdxf.readfile(tmp_path / "ud-blade.dxf").modelspace()[0].closed
+    assert (tmp_path / "ud-plies.pdf").is_file()
 
 
 def test_reject_unconverged_station(monkeypatch):
