@@ -4,6 +4,13 @@ Single-point marine propeller design and STEP export. This is a preliminary
 engineering model. The reference case is for software testing and CAD review.
 It has no validated performance or structural rating.
 
+## Credits
+
+Wytse de Vries developed the original Python propeller design program that
+inspired this project. His work included an OpenProp-based lifting-line
+optimizer, database-driven airfoil selection and blade bending calculations.
+The current package uses a separate blade-element solver described below.
+
 ## Run
 
 Use Python 3.11+ with Git, CMake and a C compiler. Tested with Python 3.12
