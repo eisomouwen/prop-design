@@ -87,3 +87,20 @@ def test_variable_section_step(tmp_path):
     assert result["propeller_mm3"] > D.blades * result["blade_mm3"]
     assert len((tmp_path / "profiles.csv").read_text().splitlines()) == 201
     assert len((tmp_path / "circulation.csv").read_text().splitlines()) == D.panels + 1
+
+
+def test_wrap_volume_and_limits():
+    from math import pi
+
+    from prop_design.laminate import wrap_dimensions
+
+    skin, ud = D.layup.thicknesses
+    assert ud == pytest.approx(0.185185185)
+    assert skin == ud
+    data = wrap_dimensions(D, skin)
+    assert data["tow_dry_g"] == 8
+    b = data["radial_build_mm"]
+    mean = (30 + D.taper.small_mm) / 4
+    assert pi * 44 * b * (2 * mean + b) == pytest.approx(8000 / (1.8 * 0.6))
+    with pytest.raises(ValueError, match="no radial space"):
+        wrap_dimensions(replace(D, layup=replace(D.layup, tow_length_m=500)), skin)

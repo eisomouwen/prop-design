@@ -41,7 +41,6 @@ def build(d, profile, rows):
     root = d.hub_mm / 2
     tip = d.diameter_mm / 2
     t = d.taper
-    half = t.length_mm / 2
     envelope = (d.hub_length_mm or t.length_mm) / 2
     # Bury the complete root section inside the hub for a boolean union.
     start = section_wire(0, rows[0], foil).BoundingBox()
@@ -72,15 +71,23 @@ def build(d, profile, rows):
     body = hub
     for i in range(d.blades):
         body = body.fuse(blade.rotate((0, 0, 0), (0, 0, 1), 360 * i / d.blades))
+    return blade, body.cut(bore_solid(d))
+
+
+def bore_solid(d, offset=0):
+    """Expand the taper and both lands by a constant radial distance."""
+    t = d.taper
+    half = t.length_mm / 2
+    envelope = (d.hub_length_mm or t.length_mm) / 2
     bore = cq.Solid.makeCone(
-        t.max_diameter_mm / 2, t.small_mm / 2, 2 * half, (0, 0, -half)
+        t.max_diameter_mm / 2 + offset, t.small_mm / 2 + offset, 2 * half, (0, 0, -half)
     )
     if envelope > half:
         for z, diameter in [(-envelope, t.max_diameter_mm), (half, t.small_mm)]:
             bore = bore.fuse(
-                cq.Solid.makeCylinder(diameter / 2, envelope - half, (0, 0, z))
+                cq.Solid.makeCylinder(diameter / 2 + offset, envelope - half, (0, 0, z))
             )
-    return blade, body.cut(bore)
+    return bore
 
 
 def export_checked(shape, path):

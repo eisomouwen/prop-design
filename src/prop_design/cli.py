@@ -9,13 +9,17 @@ import numpy as np
 
 from . import design, solver
 from .config import Design
-from .laminate import blade_pattern
+from .laminate import blade_pattern, reinforcement
 
 
 def run(d, output, thickness=None, database=None, *, preliminary=False):
     from .geometry import build, export_checked
 
     output = Path(output)
+    if d.layup:
+        thickness = thickness or d.layup.thicknesses
+    elif (output / "hub-wrap.step").exists():
+        raise ValueError("Choose a fresh output directory to avoid mixing layups")
     if not thickness and (output / "ud-blade.dxf").exists():
         raise ValueError(
             "Choose another output directory to avoid mixing designs with an old UD blank"
@@ -41,7 +45,7 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         "bore_small_mm": d.taper.small_mm,
         "blade_mm3": blade.Volume(),
         "propeller_mm3": prop.Volume(),
-        "surface_g_m2": 200,
+        "surface_g_m2": d.layup.twill_g_m2 if d.layup else 200,
         "surface_deg": 45,
         "screening_only": True,
     }
@@ -56,6 +60,8 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
                 writer.writerow(table)
                 writer.writerows(zip(*table.values(), strict=True))
         if thickness:
+            if d.layup:
+                summary["reinforcement"] = reinforcement(d, prop, *thickness, folder)
             blade_pattern(d, rows, *thickness, folder / "ud-blade.dxf")
             summary.update(surface_cured_mm=thickness[0], ud_cured_mm=thickness[1])
         with (folder / "sections.csv").open("w", newline="") as stream:

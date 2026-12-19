@@ -21,3 +21,12 @@ pressure_margin_pa = 100000
 max_diameter_mm = 30
 half_angle_deg = 3.3
 length_mm = 30
+
+[layup]
+# Example net length, not a strength recommendation
+tow_length_m = 10.0
+tow_tex = 800
+fibre_volume_fraction = 0.60
+density_g_cm3 = 1.80
+ud_g_m2 = 200
+twill_g_m2 = 200

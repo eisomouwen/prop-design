@@ -102,3 +102,27 @@ estimate with fibres along X, starting at the hub OD. It excludes the hub,
 bore routing, surface drape and process losses. It cannot be used as a continuous
 tip-to-tip cutting template. That requires the fibre path around the taper,
 measured compaction and mould trials to characterize redistribution.
+
+## Hub winding and stock estimate
+
+The optional `[layup]` table in the example specifies a net length of 12K tow.
+The 10 m example is for geometry review. Enter the actual winding length and
+the supplier's linear density in tex (g/km). The 800 tex and 1.80 g/cm³
+defaults correspond to the 12K Grafil 34-700 example in the
+[Mitsubishi fibre table](https://www.m-chemical.co.jp/carbon-fiber/pdf/tow/Carbon%20Fiber%20Tow%20%28Continuous%20Fiber%29%2020240930.pdf).
+[Easy Composites CF-UD-200](https://www.easycomposites.eu/200g-unidirectional-carbon-fibre-cloth)
+uses the 24K version. Verify density for the actual twill and tow.
+
+The model assumes a uniform radial build over the taper and both cylindrical
+lands. Blade UD passes outside the winding. The wrap volume equals dry mass
+divided by fibre density and target fibre volume fraction. At 60% and
+1.80 g/cm³ each 200 g/m² ply contributes 0.185 mm. The same density and
+compaction are assumed for all reinforcements. Measured `--cured-mm` values
+override the twill and UD estimates. The external twill covers the hub ends
+but excludes the bore. Skin volume uses area times thickness.
+
+`hub-wrap.step` and `ud-and-skin.step` partition the complete propeller.
+Use them in the same coordinate system. The material estimates in
+`design.json` are net amounts before cutting losses. These solids describe
+material volumes only. They do not predict tow trajectories, strength gains,
+contact pressure or fibre redistribution during mould closure.

@@ -18,6 +18,27 @@ class Taper:
 
 
 @dataclass(frozen=True)
+class Layup:
+    tow_length_m: float
+    tow_tex: float = 800
+    fibre_volume_fraction: float = 0.60
+    density_g_cm3: float = 1.80
+    ud_g_m2: float = 200
+    twill_g_m2: float = 200
+
+    def __post_init__(self):
+        if not 0 < self.fibre_volume_fraction < 1 or any(
+            not 0 < x < math.inf for x in vars(self).values()
+        ):
+            raise ValueError("Check layup inputs and fibre volume fraction")
+
+    @property
+    def thicknesses(self):
+        scale = 1000 * self.density_g_cm3 * self.fibre_volume_fraction
+        return self.twill_g_m2 / scale, self.ud_g_m2 / scale
+
+
+@dataclass(frozen=True)
 class Design:
     speed_m_s: float
     thrust_n: float
@@ -41,11 +62,14 @@ class Design:
     root_chord_mm: float = 40
     max_chord_mm: float = 80
     min_chord_mm: float = 5
+    layup: Layup | None = None
     taper: Taper = Taper()
 
     @classmethod
     def read(cls, path):
         data = tomllib.loads(Path(path).read_text())
+        if "layup" in data:
+            data["layup"] = Layup(**data["layup"])
         return cls(taper=Taper(**data.pop("taper", {})), **data)
 
     def __post_init__(self):
