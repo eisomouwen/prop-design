@@ -9,21 +9,21 @@ import numpy as np
 
 from . import design, solver
 from .config import Design
-from .laminate import blade_pattern, reinforcement
+from .laminate import carbon_ring, reinforcement
 
 
 def run(d, output, thickness=None, database=None, *, preliminary=False):
-    from .geometry import build, export_checked
+    from .geometry import assemble, build_blade, export_checked, root_bounds
 
     output = Path(output)
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("Choose an empty output directory to avoid mixing runs")
     if d.layup:
         thickness = thickness or d.layup.thicknesses
-    elif (output / "hub-wrap.step").exists():
-        raise ValueError("Choose a fresh output directory to avoid mixing layups")
-    if (output / "ud-blade.dxf").exists():
-        raise ValueError(
-            "Choose another output directory to avoid mixing designs with an old UD blank"
-        )
+        if not all(np.isfinite(v) and v > 0 for v in thickness):
+            raise ValueError("Expected positive cured thicknesses")
+    elif thickness:
+        raise ValueError("Cured thicknesses require a layup")
     if preliminary:
         best, rows, trials = solver.optimize(d)
         tables = {}
@@ -37,44 +37,74 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
             },
         }
         extra = {"database": Path(database).name if database else "grid.csv"}
-    blade, prop = build(d, best.get("naca"), rows)
+    blade, extended = build_blade(d, best.get("naca"), rows)
+    data = carbon_ring(d, blade, thickness[0] if thickness else 0)
+    covered = (d.flow_mm - data["carbon_large_mm"]) / 2
+    if not preliminary:
+        data["covered_loads"] = {
+            axis + "_nmm": float(audit["M" + axis][0] + covered * audit["V" + axis][0])
+            for axis in ("a", "t")
+        }
+    errors = []
+    try:
+        full, prop = assemble(d, blade, extended, data)
+    except ValueError as exc:
+        errors.append(str(exc))
+        prop = None
     summary = {
         "inputs": asdict(d),
         "selected": best,
         **extra,
+        "errors": errors,
+        "flow_diameter_mm": d.flow_mm,
+        "covered_span_mm": covered,
+        "root_z_mm": root_bounds(d, blade),
+        "bore_large_mm": d.taper.max_diameter_mm,
+        "engagement_mm": d.taper.length_mm - d.taper.overhang_mm,
         "bore_small_mm": d.taper.small_mm,
-        "blade_mm3": blade.Volume(),
-        "propeller_mm3": prop.Volume(),
+        "exposed_blade_mm3": blade.Volume(),
+        "reinforcement": data,
+        "propeller_mm3": prop.Volume() if prop else None,
         "surface_g_m2": d.layup.twill_g_m2 if d.layup else 200,
         "surface_deg": 45,
         "screening_only": True,
-        "analysis_scope": "Nominal solver sections before CAD fairing and root transition",
-        "min_root_axial_scale": min(row["root_axial_scale"] for row in rows),
+        "analysis_scope": "Nominal solver sections before CAD fairing",
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
         folder = Path(tmp)
-        for name, shape in (("blade", blade), ("propeller", prop)):
-            export_checked(shape, folder / f"{name}.step")
+        export_checked(
+            full if prop else blade,
+            folder / ("blade.step" if prop else "blade-review.step"),
+        )
+        if prop:
+            export_checked(prop, folder / "propeller.step")
         for name, table in tables.items():
             with (folder / name).open("w", newline="") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(table)
                 writer.writerows(zip(*table.values(), strict=True))
         if thickness:
-            if d.layup:
-                summary["reinforcement"] = reinforcement(d, prop, *thickness, folder)
-                from .patterns import charge, surface_pdf, ud_pdf
+            from .patterns import charge, surface_pdf, ud_pdf
 
-                surface_pdf(folder, d, blade)
-                if d.blades == 2:
-                    coords = charge(
-                        d, rows, blade, *thickness, summary["reinforcement"]
-                    )
-                    ud_pdf(folder, *coords, d)
-            else:
-                blade_pattern(d, rows, *thickness, folder / "single-blade-stock.dxf")
+            reinforcement(d, blade, prop, *thickness, folder, data)
             summary.update(surface_cured_mm=thickness[0], ud_cured_mm=thickness[1])
+            try:
+                surface_pdf(folder, d, blade, review=prop is None)
+            except ValueError as exc:
+                errors.append(f"Surface ply: {exc}")
+            if d.blades == 2:
+                try:
+                    coords = charge(d, rows, blade, *thickness, data)
+                    if prop:
+                        ud_pdf(folder, *coords, d)
+                    else:
+                        from .patterns import a4_layout
+
+                        a4_layout(data["ud_max_width_mm"], data["ud_length_mm"])
+                except ValueError as exc:
+                    errors.append(f"UD ply: {exc}")
+        summary["status"] = "blocked" if errors else "complete"
         with (folder / "sections.csv").open("w", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
             writer.writeheader()
@@ -85,6 +115,8 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         output.mkdir(exist_ok=True)
         for path in folder.iterdir():
             path.replace(output / path.name)
+    if errors:
+        raise ValueError("\n".join(errors))
     return summary
 
 
@@ -99,10 +131,15 @@ def main():
         nargs=2,
         type=float,
         metavar=("SURFACE", "UD"),
-        help="Measured ply thicknesses for a preliminary one-blade UD blank",
+        help="Measured cured twill and UD thicknesses in mm",
     )
     parser.add_argument("--database", type=Path, help="NACA polar CSV in Wytse format")
     args = parser.parse_args()
-    result = run(Design.read(args.config), args.output, args.cured_mm, args.database)
+    try:
+        result = run(
+            Design.read(args.config), args.output, args.cured_mm, args.database
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     print(json.dumps(result["selected"], indent=2))
     print(f"Preliminary design only. See {args.output.resolve()}")

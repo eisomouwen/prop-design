@@ -6,9 +6,15 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Taper:
-    max_diameter_mm: float = 26.5
+    overhang_mm: float = 3.0
     half_angle_deg: float = 3.3
     length_mm: float = 26
+
+    @property
+    def max_diameter_mm(self):
+        # Shaft drawing: diameter 27 at z=0, taper ends at z=26.
+        start = 26.0 + self.overhang_mm - self.length_mm
+        return 27.0 - 2 * start * math.tan(math.radians(self.half_angle_deg))
 
     @property
     def small_mm(self):
@@ -19,7 +25,7 @@ class Taper:
 
 @dataclass(frozen=True)
 class Layup:
-    tow_length_m: float
+    tow_length_m: float = 1.0
     tow_tex: float = 800
     fibre_volume_fraction: float = 0.60
     density_g_cm3: float = 1.80
@@ -45,7 +51,7 @@ class Design:
     rpm: float
     blades: int
     diameter_mm: float
-    hub_mm: float
+    flow_diameter_mm: float
     stations: int
     rho: float
     viscosity_m2_s: float
@@ -55,7 +61,6 @@ class Design:
     trailing_gap_mm: float | None = None
     smoothing: str = "gaussian"
     thickness_factor: float = 1.5
-    hub_length_mm: float | None = None
     panels: int = 70
     hub_vortex_ratio: float = 0.5
     stress_x_mpa: float = 75
@@ -66,6 +71,10 @@ class Design:
     min_chord_mm: float = 5
     layup: Layup | None = None
     taper: Taper = Taper()
+
+    @property
+    def flow_mm(self):
+        return self.flow_diameter_mm
 
     @classmethod
     def read(cls, path):
@@ -83,8 +92,10 @@ class Design:
             raise ValueError("Invalid trailing gap")
         if self.smoothing not in ("gaussian", "wytse"):
             raise ValueError("smoothing must be gaussian or wytse")
-        if self.hub_length_mm is not None and self.hub_length_mm != t.length_mm:
-            raise ValueError("Hub and taper lengths must match. Remove hub_length_mm")
+        if not (0 <= t.overhang_mm < t.length_mm <= 26 + t.overhang_mm):
+            raise ValueError(
+                "Taper must start on the shaft and leave positive engagement"
+            )
         if (
             type(self.panels) != int
             or self.panels < 5
@@ -94,7 +105,7 @@ class Design:
             raise ValueError("Invalid panel count, vortex radius or chord limits")
         if not (
             0 < t.half_angle_deg < 90
-            and 0 < t.small_mm < t.max_diameter_mm < self.hub_mm < self.diameter_mm
+            and 0 < t.small_mm < t.max_diameter_mm < self.flow_mm < self.diameter_mm
         ):
             raise ValueError("Invalid taper or hub clearance")
         if (

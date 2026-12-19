@@ -4,7 +4,7 @@ thrust_n = 410
 rpm = 1750
 blades = 2
 diameter_mm = 260
-hub_mm = 55
+flow_diameter_mm = 60
 panels = 70
 stress_x_mpa = 75
 stress_y_mpa = 75
@@ -18,13 +18,13 @@ viscosity_m2_s = 1.268e-6
 pressure_margin_pa = 100000
 
 [taper]
-max_diameter_mm = 26.5
+overhang_mm = 3
 half_angle_deg = 3.3
 length_mm = 26
 
 [layup]
-# Example net length, not a strength recommendation
-tow_length_m = 10.0
+# Single 12K strand
+tow_length_m = 1.0
 tow_tex = 800
 fibre_volume_fraction = 0.60
 density_g_cm3 = 1.80

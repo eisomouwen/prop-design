@@ -42,7 +42,7 @@ def bending(r, fa, ft, angle):
 
 
 def distribution(d, line):
-    r = np.linspace(d.hub_mm / 2000, d.diameter_mm / 2000, 200)
+    r = np.linspace(d.flow_mm / 2000, d.diameter_mm / 2000, 200)
     fa, ft = forces(line["lift"], line["angle"])
     speed, lift, angle, fa, ft = CubicSpline(
         line["r"], [line["speed"], line["lift"], line["angle"], fa, ft], axis=1

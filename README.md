@@ -34,21 +34,34 @@ The pinned [xfoil-c](https://github.com/Maarten88/xfoil-c) dependency builds
 from source. The macOS header maps its two C11 initialization primitives to
 pthread_once. No external XFOIL executable or private profile data is required.
 
-Copy the example TOML for each boat. Specify advance speed at the propeller,
-total thrust, RPM, diameter and blade count. Hub length equals taper
-length. The 26 mm long cone narrows along +Z from 26.50 to 23.502 mm
-at a 3.3 degree half-angle. On a nominal 27 mm shaft of the same length and
-angle this shifts the propeller 4.34 mm toward the threaded end. Verify
-thread engagement and washer seating against the actual hardware. There
-are no fastener features, machining allowances or cylindrical bore lands.
+Use an empty output directory. The supplied 260 mm reference is a fit
+check. It deliberately exits with a nonzero status if the unmodified foil
+does not fit or a pattern exceeds one A4 sheet. Check `design.json` for the
+errors and review files that were still possible.
 
-The blade uses a cubic B-spline control net with a continuous leading edge
-and a separate trailing face. Its control sections approximate the nominal
-profiles. To fit the 26 mm hub the axial dimension of the innermost controls
-is scaled down and blended into the blade. See `root_axial_scale` in
-`sections.csv`. The hydrodynamic and stress results describe the original
-solver sections before these CAD changes. Recheck the manufactured shape
-before using these predictions for design decisions.
+## Shaft, carbon and cap
+
+The Scout shaft drawing defines a 27 mm large end and 26 mm long cone.
+Set `overhang_mm` in the taper settings. A 3 mm overhang with the 26 mm
+hub and 3.3 degree half-angle gives a 26.654 to 23.656 mm bore with
+23 mm nominal contact. The overhang is measured beyond the shaft's small
+end. The model does not check tolerances, preload or thread engagement.
+
+The reinforcement starts with one 1 m length of 12K tow. Its volume is
+represented as an equivalent uniform layer over the conical bore. The
+calculation assumes 800 tex, 1.80 g/cm³ fibre density and 60% fibre volume.
+Each continuous UD path carries half of the inner foil area remaining
+after subtracting the twill. Dividing this area by the axial hub length
+gives the estimated radial UD build on each flank. This is a material budget,
+not a compression-mould flow prediction.
+
+The printed cap defines `flow_diameter_mm` (60 mm). Only exposed blades
+contribute to hydrodynamic loading. The covered span carries the resulting
+shear to the carbon ring. Its additional bending moment is reported
+separately. The cap itself is not a structural support or an exported solid.
+The current model continues the inner foil under the cap without reducing
+its axial dimensions. A fit error suppresses the complete propeller export.
+Changing the covered fibre path requires a separate structural transition.
 
 ## OpenProp and profile selection
 
@@ -102,55 +115,18 @@ drag and finite-station integration differ from the lifting-line assumptions.
 - `design.json` includes the database name, predicted performance,
   convergence, peak stresses and suction. Set pressure_margin_pa to local
   absolute pressure less vapour pressure.
-- `propeller.step` and `blade.step` are reimported and checked for volume,
-  validity and one solid each. The first blade spans +X with its leading
-  edge toward +Y and +Z.
-- With a layup, `surface-ply.pdf` gives a twill wrap for each blade, a barrel
-  and two hub ends. Blade contours include 5 mm trim. The 45 degree markers
-  refer to the weave relative to the blade span. The pattern approximates
-  development by surface arc lengths and requires a dry fit.
-- For two blades, `ud-plies.pdf` has two full-scale vector pages. Cut one of
-  each, fibres parallel to the arrow. Route A around +Y and B around -Y.
-  The hub marks are references, never cuts. Alternatively print `ud-a4.pdf`
-  at actual size, align the registration crosses and use the joined paper
-  template twice. Check the 100 mm scale before cutting or projecting.
-- Optional `--cured-mm SURFACE UD` overrides thicknesses. Use a fresh
-  directory for each configuration.
-
-## Rolled UD stock
-
-Each of two continuous tip-to-tip pieces contains half the net UD volume.
-The blade widths follow the CAD cross-section minus a first-order skin
-allowance. A tangent-arc-tangent path follows each side of the wrap at
-the estimated centre of the remaining radial space. The hub width blends
-into the blades and is normalized to the remaining hub volume. These are
-trial patterns. Actual cloth shear, flow and path length need mould trials.
-
-The reference case with 10 m of tow requires 1646 mm of cross-fibre width.
-For a separate 1 m stock-fit study run
-`prop-design examples/scout-30m.toml -o output/scout-30m`. The 30 m
-winding gives two 928.4 by 283.6 mm pieces. This changes fibre allocation
-between the winding and UD. No strength qualification is implied.
-
-## Hub winding and stock estimate
-
-The optional `[layup]` table in the example specifies a net length of 12K tow.
-The 10 m example is for geometry review. Enter the actual winding length and
-the supplier's linear density in tex (g/km). The 800 tex and 1.80 g/cm³
-defaults correspond to the 12K Grafil 34-700 example in the
-[Mitsubishi fibre table](https://www.m-chemical.co.jp/carbon-fiber/pdf/tow/Carbon%20Fiber%20Tow%20%28Continuous%20Fiber%29%2020240930.pdf).
-[Easy Composites CF-UD-200](https://www.easycomposites.eu/200g-unidirectional-carbon-fibre-cloth)
-uses the 24K version. Verify density for the actual twill and tow.
-
-The model assumes a uniform radial build over the full taper. Blade UD passes outside the winding. The wrap volume equals dry mass
-divided by fibre density and target fibre volume fraction. At 60% and
-1.80 g/cm³ each 200 g/m² ply contributes 0.185 mm. The same density and
-compaction are assumed for all reinforcements. Measured `--cured-mm` values
-override the twill and UD estimates. The external twill covers the hub ends
-but excludes the bore. Skin volume uses area times thickness.
-
-`hub-wrap.step` and `ud-and-skin.step` partition the complete propeller.
-Use them in the same coordinate system. The material estimates in
-`design.json` are net amounts before cutting losses. These solids describe
-material volumes only. They do not predict tow trajectories, strength gains,
-contact pressure or fibre redistribution during mould closure.
+- A passing fit produces `propeller.step` and `blade.step`. A failed fit
+  produces only `blade-review.step` for the exposed blade. STEP exports are
+  reimported and checked for volume, validity and one solid each.
+- `hub-wrap.step` represents the single winding. When the complete solid
+  exists, `ud-and-skin.step` contains the rest of the material.
+- `surface-ply.pdf` develops only the exposed blade skin. It uses a
+  triangulated surface and local rigid fits to minimise stretch. The two
+  sides join along the leading edge. There is no trim allowance or hub
+  skin. Double curvature means some distortion is unavoidable.
+- `ud-plies.pdf` contains one continuous tip-to-tip blank per page for the
+  two opposite paths around the cone. Volume and path estimates on a
+  failed assembly are diagnostic only.
+- Each pattern must fit on a single landscape A4 page at 1:1, including
+  the page margins and scale bar. Oversized patterns raise an error and
+  are never tiled or rescaled. Verify the 100 mm scale before use.

@@ -1,6 +1,7 @@
 """Compare the independent port to arrays produced by original.py."""
 
 import sys
+from dataclasses import replace
 
 import numpy as np
 
@@ -10,7 +11,7 @@ from prop_design.profiles import distribution, forces, read_database, select
 
 
 def compare(reference, database):
-    d = Design.read("examples/reference.toml")
+    d = replace(Design.read("examples/reference.toml"), flow_diameter_mm=55)
     line = solve(d)
     loads = distribution(d, line)
     opt = select(d, read_database(database), loads)

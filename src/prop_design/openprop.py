@@ -40,7 +40,7 @@ def solve(d, *, axial=1.0, swirl=0.0, cd=0.0096, chord_ratio=0.1, torque_nm=None
     """Solve the constrained circulation system, updating the wake each pass."""
     n, z = d.panels, d.blades
     radius = d.diameter_mm / 2000
-    hub = d.hub_mm / d.diameter_mm
+    hub = d.flow_mm / d.diameter_mm
     rv = hub + (1 - hub) * np.arange(n + 1) / (n + 0.25)
     rc = (rv[1:] + rv[:-1]) / 2
     dr = np.diff(rv)

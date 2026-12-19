@@ -50,7 +50,7 @@ def surface(net):
 
 
 def control_net(d, rows, foil=None):
-    root, tip = d.hub_mm / 2, d.diameter_mm / 2
+    root, tip = d.flow_mm / 2, d.diameter_mm / 2
     r = np.array([row["radius_mm"] for row in rows])
     sections = np.array([coordinates(row, foil) for row in rows])
     # Extrapolate the last slope instead of flattening the last half panel.
@@ -63,22 +63,12 @@ def control_net(d, rows, foil=None):
     width = np.max(abs(sections[0, :, 0]))
     if width >= root:
         raise ValueError("Blade root exceeds hub diameter")
+    # Carry the inner foil unchanged through the dry region. The extra
+    # stations keep the covered section constant without scaling its height.
     inset = np.sqrt(root**2 - width**2) - 0.25
-    if inset <= d.taper.max_diameter_mm / 2:
-        raise ValueError("Insufficient clearance between root and bore")
-    r = np.r_[inset, r, tip + 1]
-    sections = np.concatenate(([sections[0]], sections, [end]))
-    # Ease the blade into the shorter hub while leaving washer faces clear.
-    half = d.taper.length_mm / 2
-    limit = half - 0.6
-    factor = min(1.0, limit / np.max(abs(sections[:2, :, 1])))
-    if factor < 0.5:
-        raise ValueError("Root too tall for the specified taper")
-    blend = np.clip((r - r[1]) / (0.23 * (tip - root)), 0, 1)
-    scale = factor + (1 - factor) * blend**2 * (3 - 2 * blend)
-    sections[:, :, 1] *= scale[:, None]
-    for i, row in enumerate(rows, 1):
-        row["root_axial_scale"] = float(scale[i])
+    r = np.r_[0.0, inset * 0.5, inset * 0.85, inset, r, tip + 1]
+    sections = np.concatenate(([sections[0]] * 4, sections, [end]))
+    for i, row in enumerate(rows, 4):
         if np.arctan2(np.max(abs(sections[i, :, 0])), r[i]) >= pi / d.blades:
             raise ValueError("Blade exceeds its angular sector")
     return np.concatenate(
@@ -86,7 +76,7 @@ def control_net(d, rows, foil=None):
     )
 
 
-def build(d, profile, rows):
+def build_blade(d, profile, rows):
     foil = None
     if profile:
         xf = XFoil()
@@ -94,8 +84,7 @@ def build(d, profile, rows):
         xf.naca(profile)
         xf.repanel()
         foil = xf.airfoil
-    root, tip = d.hub_mm / 2, d.diameter_mm / 2
-    envelope = d.taper.length_mm / 2
+    root, tip = d.flow_mm / 2, d.diameter_mm / 2
     net = control_net(d, rows, foil)
     skin = surface(net)
     back = surface(net[:, [0, -1]])
@@ -126,8 +115,35 @@ def build(d, profile, rows):
     def cylinder(r):
         return cq.Solid.makeCylinder(r, 2 * d.diameter_mm, (0, 0, -d.diameter_mm))
 
-    blade = blank.intersect(cylinder(tip)).cut(cylinder(root))
-    hub = cq.Solid.makeCylinder(root, 2 * envelope, (0, 0, -envelope))
+    extended = blank.intersect(cylinder(tip))
+    return extended.cut(cylinder(root)), extended
+
+
+def root_bounds(d, blade):
+    # End of the covered constant-section continuation, at the cap edge.
+    contact = [
+        f.BoundingBox()
+        for f in blade.Faces()
+        if f.geomType() == "CYLINDER" and f.BoundingBox().xmax <= d.flow_mm / 2 + 1e-4
+    ]
+    if not contact:
+        raise ValueError("Cannot locate blade attachment on the hub")
+    return min(b.zmin for b in contact), max(b.zmax for b in contact)
+
+
+def assemble(d, blade, extended, data):
+    lo, hi = root_bounds(d, blade)
+    envelope = d.taper.length_mm / 2
+    if max(-lo, hi) > envelope + 1e-6:
+        raise ValueError(
+            f"Hub too short: inner foil spans {hi - lo:.3f} mm (Z {lo:.3f} to {hi:.3f} mm), hub spans {2 * envelope:.3f} mm. No axial scaling applied."
+        )
+    if data["carbon_large_mm"] >= d.flow_mm:
+        raise ValueError("Carbon hub exceeds the cap diameter")
+    hub = bore_solid(d, data["radial_build_mm"] + data["ud_radial_mm"])
+    blade = extended.cut(hub)
+    if len(blade.Solids()) != 1 or blade.BoundingBox().xmin < 1e-5:
+        raise ValueError("Inner foil extends beyond the available carbon hub")
     body = hub
     for i in range(d.blades):
         body = body.fuse(blade.rotate((0, 0, 0), (0, 0, 1), 360 * i / d.blades))

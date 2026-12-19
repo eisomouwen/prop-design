@@ -9,7 +9,7 @@ from .config import Design
 
 def loading(d: Design):
     """Midpoint quadrature. Reduce disk loading near the axis and blade ends."""
-    root, tip = d.hub_mm / 2000, d.diameter_mm / 2000
+    root, tip = d.flow_mm / 2000, d.diameter_mm / 2000
     dr = (tip - root) / d.stations
     omega = d.rpm * pi / 30
     v = d.speed_m_s

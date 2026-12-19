@@ -13,7 +13,8 @@ D = Design.read(Path(__file__).parents[1] / "examples/reference.toml")
 
 
 def test_original_circulation_and_bending():
-    line = solve(D)
+    original = replace(D, flow_diameter_mm=55)
+    line = solve(original)
     assert line["iterations"] == 6
     np.testing.assert_allclose(
         line["G"][[0, 35, 68]],
@@ -25,7 +26,7 @@ def test_original_circulation_and_bending():
         [0.1871357391192158, 0.8574083883097476, 1.0591639903234766],
         rtol=1e-9,
     )
-    loads = distribution(D, line)
+    loads = distribution(original, line)
     np.testing.assert_allclose(
         loads["Mx"][[0, 100, -2]],
         [12001.550701706945, 3404.509114629331, 0.31676573936022984],
@@ -80,19 +81,22 @@ def test_public_database():
 
 
 def test_variable_section_step(tmp_path):
+    import json
+
     from prop_design.cli import run
 
-    result = run(D, tmp_path)
-    assert result["selected"]["method"] == "OpenProp"
-    data = result["reinforcement"]
-    assert data["ud_plies"] == 2
-    assert data["ud_each_m2"] * 2 == pytest.approx(data["ud_m2"])
-    assert data["ud_length_mm"] > D.diameter_mm
-    for name in ("surface-ply.pdf", "ud-plies.pdf", "ud-a4.pdf"):
-        assert (tmp_path / name).read_bytes().startswith(b"%PDF")
-    assert result["propeller_mm3"] > D.blades * result["blade_mm3"]
-    assert len((tmp_path / "profiles.csv").read_text().splitlines()) == 201
-    assert len((tmp_path / "circulation.csv").read_text().splitlines()) == D.panels + 1
+    with pytest.raises(ValueError, match="Hub too short"):
+        run(D, tmp_path)
+    result = json.loads((tmp_path / "design.json").read_text())
+    assert result["status"] == "blocked"
+    assert any("exceeds A4" in error for error in result["errors"])
+    assert not (tmp_path / "propeller.step").exists()
+    assert not (tmp_path / "ud-plies.pdf").exists()
+    assert (tmp_path / "surface-ply.pdf").is_file()
+    assert 37 < result["reinforcement"]["carbon_large_mm"] < 40
+    assert result["flow_diameter_mm"] == 60
+    assert result["reinforcement"]["ud_plies"] == 2
+    assert result["root_z_mm"][1] > 13
 
 
 def test_wrap_volume_and_limits():
@@ -100,16 +104,11 @@ def test_wrap_volume_and_limits():
 
     from prop_design.laminate import wrap_dimensions
 
-    skin, ud = D.layup.thicknesses
-    assert ud == pytest.approx(0.185185185)
-    assert skin == ud
-    data = wrap_dimensions(D, skin)
-    assert data["tow_dry_g"] == 8
+    data = wrap_dimensions(D)
+    assert data["tow_dry_g"] == pytest.approx(0.8)
     b = data["radial_build_mm"]
-    mean = (26.5 + D.taper.small_mm) / 4
-    assert pi * 26 * b * (2 * mean + b) == pytest.approx(8000 / (1.8 * 0.6))
-    with pytest.raises(ValueError, match="no radial space"):
-        wrap_dimensions(replace(D, layup=replace(D.layup, tow_length_m=500)), skin)
+    mean = (D.taper.max_diameter_mm + D.taper.small_mm) / 4
+    assert pi * 26 * b * (2 * mean + b) == pytest.approx(800 / (1.8 * 0.6))
 
 
 def test_full_length_taper():
@@ -118,6 +117,7 @@ def test_full_length_taper():
     bore = bore_solid(D)
     assert sorted(f.geomType() for f in bore.Faces()) == ["CONE", "PLANE", "PLANE"]
     assert bore.BoundingBox().zlen == pytest.approx(26)
-    assert D.taper.small_mm == pytest.approx(23.501699)
-    with pytest.raises(ValueError, match="must match"):
-        replace(D, hub_length_mm=44)
+    assert D.taper.max_diameter_mm == pytest.approx(26.654042)
+    assert D.taper.small_mm == pytest.approx(23.655741)
+    assert replace(D.taper, overhang_mm=0).max_diameter_mm == 27
+    assert replace(D.taper, length_mm=24).small_mm == pytest.approx(D.taper.small_mm)

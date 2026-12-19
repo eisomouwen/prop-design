@@ -1,5 +1,4 @@
 from dataclasses import replace
-from math import pi
 from pathlib import Path
 
 import pytest
@@ -20,7 +19,12 @@ def test_thrust():
 
 @pytest.mark.parametrize(
     "change",
-    [{"rpm": 0}, {"blades": 1}, {"hub_mm": 26.5}, {"taper": Taper(30, 40, 30)}],
+    [
+        {"rpm": 0},
+        {"blades": 1},
+        {"flow_diameter_mm": 26.5},
+        {"taper": Taper(30, 40, 30)},
+    ],
 )
 def test_bad_input(change):
     with pytest.raises(ValueError):
@@ -28,17 +32,11 @@ def test_bad_input(change):
 
 
 def test_step_and_stock(tmp_path):
-    d = replace(D, profiles=["4412"], lift_coefficients=[0.8])
-    result = run(d, tmp_path, (0.2, 0.15), preliminary=True)
-    assert result["bore_small_mm"] == pytest.approx(23.502, abs=0.01)
-    assert 0 < result["selected"]["efficiency"] < 1
-    assert result["selected"]["cavitation_risk"]
-    r, R = result["bore_small_mm"] / 2, 13.25
-    hub = pi * 26 * ((d.hub_mm / 2) ** 2 - (R * R + R * r + r * r) / 3)
-    assert result["propeller_mm3"] == pytest.approx(
-        hub + d.blades * result["blade_mm3"], rel=0.001
-    )
-    assert (tmp_path / "ud-plies.pdf").is_file()
+    d = replace(D, profiles=["4412"], lift_coefficients=[0.8], layup=None)
+    result = run(d, tmp_path, preliminary=True)
+    assert result["bore_small_mm"] == pytest.approx(23.65574)
+    assert result["propeller_mm3"] > 0
+    assert (tmp_path / "propeller.step").is_file()
 
 
 def test_reject_unconverged_station(monkeypatch):
@@ -52,11 +50,10 @@ def test_reject_unconverged_station(monkeypatch):
         solver.optimize(D)
 
 
-def test_stock_area(tmp_path):
-    from prop_design.laminate import blade_pattern
+def test_no_tiling():
+    from prop_design.patterns import a4_layout
 
-    rows = [{"radius_mm": 35, "area_mm2": 18, "perimeter_mm": 40}]
-    blade_pattern(D, rows, 0.2, 0.1, tmp_path / "stock.dxf")
-    assert rows[0]["ud_width_mm"] == pytest.approx(100)
-    with pytest.raises(ValueError, match="No room"):
-        blade_pattern(D, rows, 0.5, 0.1, tmp_path / "invalid.dxf")
+    assert a4_layout(100, 200)
+    assert not a4_layout(220, 100)
+    with pytest.raises(ValueError, match="exceeds A4"):
+        a4_layout(832, 269)

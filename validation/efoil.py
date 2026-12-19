@@ -47,7 +47,9 @@ def unwrap(path):
 def replay(path):
     d = Design.read("examples/efoil.toml")
     hub, tip, chord, foils = unwrap(path)
-    np.testing.assert_allclose([hub, tip], [d.hub_mm / 2, d.diameter_mm / 2], atol=1e-6)
+    np.testing.assert_allclose(
+        [hub, tip], [d.flow_diameter_mm / 2, d.diameter_mm / 2], atol=1e-6
+    )
     loads = distribution(d, solve(d))
     r = np.linspace(hub, tip, len(chord)) / 1000
     lift, v, angle = [

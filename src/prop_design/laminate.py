@@ -1,78 +1,70 @@
-"""Volume-equivalent flat stock for one blade, excluding the hub."""
+"""Estimate the carbon ring from the actual winding and inner UD section."""
 
-from math import isfinite
-
-import ezdxf
+from math import pi, sqrt
 
 
-def blade_pattern(d, rows, skin, ud, path):
-    if not all(isfinite(x) and x > 0 for x in (skin, ud)):
-        raise ValueError("Both cured thicknesses must be positive")
-    edge = []
-    for row in rows:
-        # First-order thin-skin area in each transverse slice.
-        area = row["area_mm2"] - skin * row["perimeter_mm"]
-        if area <= 0:
-            raise ValueError("No room for UD at this skin thickness")
-        row["ud_width_mm"] = area / ud
-        edge.append((row["radius_mm"] - d.hub_mm / 2, area / (2 * ud)))
-    edge = [(0, edge[0][1]), *edge, ((d.diameter_mm - d.hub_mm) / 2, edge[-1][1])]
-    doc = ezdxf.new(units=ezdxf.units.MM)
-    doc.modelspace().add_lwpolyline(
-        edge + [(x, -y) for x, y in reversed(edge)], close=True
-    )
-    doc.saveas(path)
-
-
-def wrap_dimensions(d, skin):
-    """Uniform radial build over the entire tapered bore."""
-    from math import pi, sqrt
-
+def wrap_dimensions(d):
+    t = d.taper
     layup = d.layup
-    length = d.hub_length_mm or d.taper.length_mm
-    mass = layup.tow_length_m * layup.tow_tex / 1000
-    volume = 1000 * mass / (layup.density_g_cm3 * layup.fibre_volume_fraction)
-    mean = (d.taper.max_diameter_mm + d.taper.small_mm) / 4
-    build = sqrt(mean**2 + volume / (pi * length)) - mean
-    clearance = (d.hub_mm - d.taper.max_diameter_mm) / 2 - build - skin
-    if clearance <= 0:
-        raise ValueError("Hoop wrap leaves no radial space for blade UD")
+    mean = (t.max_diameter_mm + t.small_mm) / 4
+    mass = layup.tow_length_m * layup.tow_tex / 1000 if layup else 0
+    volume = (
+        1000 * mass / (layup.density_g_cm3 * layup.fibre_volume_fraction)
+        if layup
+        else 0
+    )
+    build = sqrt(mean**2 + volume / (pi * t.length_mm)) - mean
     return {
         "tow_dry_g": mass,
         "wrap_mm3": volume,
         "radial_build_mm": build,
-        "min_ud_radial_space_mm": clearance,
+        "nominal_turns": layup.tow_length_m * 1000 / (2 * pi * (mean + build / 2))
+        if layup
+        else 0,
     }
 
 
-def reinforcement(d, prop, skin, ud, folder):
-    """Partition the finished solid into hoop stock and remaining layup."""
-    from math import isclose, pi
+def carbon_ring(d, blade, skin):
+    import numpy as np
 
-    from .geometry import bore_solid, export_checked
+    from .geometry import section_points
 
-    data = wrap_dimensions(d, skin)
-    inner = bore_solid(d)
-    outer = bore_solid(d, data["radial_build_mm"])
-    wrap = outer.cut(inner)
-    remainder = prop.cut(outer)
-    if not isclose(wrap.Volume(), data["wrap_mm3"], rel_tol=1e-6) or not isclose(
-        prop.Volume(), remainder.Volume() + wrap.Volume(), rel_tol=1e-4
-    ):
-        raise ValueError("Hub wrap volume check failed")
-    export_checked(wrap, folder / "hub-wrap.step")
-    export_checked(remainder, folder / "ud-and-skin.step")
-    # Assume a continuous external skin, including end faces but no bore lining.
-    t = d.taper
-    wall = inner.Area() - pi * (t.max_diameter_mm**2 + t.small_mm**2) / 4
-    skin_area = prop.Area() - wall
-    ud_area = (remainder.Volume() - skin_area * skin) / ud
-    if ud_area <= 0:
-        raise ValueError("No space for UD after subtracting twill and wrap")
+    # The two tip-to-tip paths split the net root section equally. On
+    # either flank of the cone, each bundle fills the axial contact length.
+    data = wrap_dimensions(d)
+    face = max(blade.Faces(), key=lambda f: f.Area())
+    section = section_points(face, d.flow_mm / 2)
+    y, z = section[:, 1:].T
+    perimeter = np.linalg.norm(section - np.roll(section, 1, axis=0), axis=1).sum()
+    area = abs(y @ np.roll(z, 1) - z @ np.roll(y, 1)) / 2
+    net = area - perimeter * skin
+    if net <= 0:
+        raise ValueError("No space for UD at blade root")
+    radial = net / (2 * d.taper.length_mm)
+    addition = 2 * (data["radial_build_mm"] + radial)
     data.update(
-        twill_m2=skin_area / 1e6,
-        ud_m2=ud_area / 1e6,
-        ud_dry_g=ud_area * d.layup.ud_g_m2 / 1e6,
-        twill_dry_g=skin_area * d.layup.twill_g_m2 / 1e6,
+        inner_foil_mm2=area,
+        ud_each_section_mm2=net / 2,
+        ud_radial_mm=radial,
+        carbon_large_mm=d.taper.max_diameter_mm + addition,
+        carbon_small_mm=d.taper.small_mm + addition,
     )
     return data
+
+
+def reinforcement(d, blade, prop, skin, ud, folder, data):
+    from .geometry import bore_solid, export_checked
+
+    wrap = bore_solid(d, data["radial_build_mm"]).cut(bore_solid(d))
+    export_checked(wrap, folder / "hub-wrap.step")
+    if prop:
+        remainder = prop.cut(bore_solid(d, data["radial_build_mm"]))
+        export_checked(remainder, folder / "ud-and-skin.step")
+    # Total charge includes the covered span. For a failed fit estimate
+    # stock only, using the two tangent paths and no fabricated assembly.
+    skin_area = d.blades * max(f.Area() for f in blade.Faces())
+    data.update(
+        twill_m2=skin_area / 1e6, twill_dry_g=skin_area * d.layup.twill_g_m2 / 1e6
+    )
+    if prop:
+        data["ud_m2"] = (prop.Volume() - data["wrap_mm3"] - skin_area * skin) / ud / 1e6
