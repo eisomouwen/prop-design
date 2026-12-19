@@ -11,6 +11,7 @@ stress_x_mpa = 75
 stress_y_mpa = 75
 thickness_factor = 1.5
 stations = 12
+smoothing = "gaussian"
 rho = 1000
 viscosity_m2_s = 1.268e-6
 

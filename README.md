@@ -66,9 +66,17 @@ Empty stations stop the design. Both stress limits default to 75 MPa for
 comparison. These are illustrative values. Each limit applies to a bending
 component about a local section axis. Neither is a measured laminate property.
 
-After Gaussian smoothing and thickness scaling, the same continuous NACA
+Select smoothing in the top-level TOML settings. The default
+`smoothing = "gaussian"` uses a five-sample standard deviation.
+`smoothing = "wytse"` applies LOWESS followed by a fourth-degree B-spline
+with five controls and an extra 20 mm chord control at the tip. This is
+an absolute tip dimension from the original notebook. An optional
+`trailing_gap_mm` blends a specified full trailing-edge gap into each section.
+The example in [examples/efoil.toml](examples/efoil.toml) uses 0.5 mm.
+
+After smoothing and thickness scaling, the same continuous NACA
 four-digit sections feed xfoil-c and the CAD loft. Camber peaks at 40% chord.
-The solver rejects unconverged sections and recomputes shear, bending and
+The solver tries 160, 180, 140 and 200 panels before rejecting unconverged sections and recomputes shear, bending and
 both stresses using the final drag and section inertia. Final pressure
 violations are reported for review. Both example databases flag cavitation
 at the reference point after thickness scaling. Do not use the example for

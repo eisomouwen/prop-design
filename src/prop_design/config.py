@@ -52,6 +52,8 @@ class Design:
     profiles: tuple[str, ...] = ("2412", "4412", "4415")
     lift_coefficients: tuple[float, ...] = (0.6, 0.8)
     pressure_margin_pa: float = 100000
+    trailing_gap_mm: float | None = None
+    smoothing: str = "gaussian"
     thickness_factor: float = 1.5
     hub_length_mm: float | None = None
     panels: int = 70
@@ -74,6 +76,13 @@ class Design:
 
     def __post_init__(self):
         t = self.taper
+        if (
+            self.trailing_gap_mm is not None
+            and not 0 < self.trailing_gap_mm < self.min_chord_mm
+        ):
+            raise ValueError("Invalid trailing gap")
+        if self.smoothing not in ("gaussian", "wytse"):
+            raise ValueError("smoothing must be gaussian or wytse")
         if (
             self.hub_length_mm is not None
             and not t.length_mm <= self.hub_length_mm < math.inf

@@ -1,0 +1,17 @@
+# Historical hydrodynamics only. Hub diameter inferred from STEP pole spacing.
+speed_m_s = 8.0
+thrust_n = 125
+rpm = 3440
+blades = 2
+diameter_mm = 160
+hub_mm = 37.43835770726
+stations = 30
+smoothing = "wytse"
+trailing_gap_mm = 0.5
+panels = 70
+stress_x_mpa = 200
+stress_y_mpa = 200
+rho = 1000
+viscosity_m2_s = 1.268e-6
+# Wytse notebook h=1 m
+pressure_margin_pa = 108582

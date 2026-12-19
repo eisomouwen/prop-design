@@ -11,7 +11,7 @@ from .foil import shape
 
 def section_wire(radius, row, foil):
     if "xx" in row:
-        foil = shape(row["xx"], row["camber"])
+        foil = shape(row["xx"], row["camber"], row.get("gap_ratio"))
     angle = radians(row["pitch_deg"])
     c = row["chord_mm"]
     u = (foil.x - 0.5) * c

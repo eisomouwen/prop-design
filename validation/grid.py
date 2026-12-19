@@ -6,7 +6,7 @@ from itertools import product
 
 from xfoil_c import XFoilError
 
-from prop_design.foil import analyze, inertia, shape
+from prop_design.foil import _polar, inertia, shape
 
 
 def generate(pair):
@@ -22,7 +22,10 @@ def generate(pair):
         grid = list(grid) + list(product([275000, 285000], [0.7, 0.75, 0.8]))
     for re, cl in grid:
         try:
-            _, cd, cp = analyze(foil, re, cl)
+            polar = _polar(foil, re, cl, 160)
+            if polar is None:
+                continue
+            _, cd, cp = polar
         except (ValueError, XFoilError):
             continue
         result.append(

@@ -3,11 +3,11 @@
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import gaussian_filter1d
 
 from .foil import analyze, inertia, shape
 from .openprop import solve
 from .profiles import bending, distribution, forces, read_database, select, stresses
+from .smoothing import smooth_profile
 
 
 def optimize(d, database=None):
@@ -26,7 +26,7 @@ def optimize(d, database=None):
     r = r0[0] + (np.arange(d.stations) + 0.5) * dr
 
     def smooth(k):
-        return np.interp(r, r0, gaussian_filter1d(opt[k], 5, mode="nearest"))
+        return np.interp(r, r0, smooth_profile(r0, opt[k], k, d.smoothing))
 
     chord = smooth("chord")
     xx = smooth("XX") * d.thickness_factor
@@ -34,7 +34,10 @@ def optimize(d, database=None):
     v, lift, angle = [np.interp(r, r0, loads[k]) for k in ("speed", "lift", "angle")]
     cl = lift / (0.5 * d.rho * v * v * chord)
     re = v * chord / d.viscosity_m2_s
-    foils = [shape(t, m) for t, m in zip(xx, camber)]
+    gaps = [
+        d.trailing_gap_mm / (c * 1000) if d.trailing_gap_mm else None for c in chord
+    ]
+    foils = [shape(t, m, gap) for t, m, gap in zip(xx, camber, gaps)]
     alpha, cd, cp = np.array([analyze(f, n, c) for f, n, c in zip(foils, re, cl)]).T
     kx, ky = np.array([inertia(f) for f in foils]).T
     fa, ft = forces(lift, angle, cd / cl)
@@ -62,6 +65,7 @@ def optimize(d, database=None):
     suction = -cp * 0.5 * d.rho * v**2
     best = {
         "method": "OpenProp",
+        "smoothing": d.smoothing,
         "iterations": line["iterations"],
         "residual": line["residual"],
         "thrust_n": thrust.sum(),
@@ -81,6 +85,7 @@ def optimize(d, database=None):
                 "chord_mm": mm[i],
                 "xx": xx[i],
                 "camber": camber[i],
+                "gap_ratio": gaps[i],
                 "pitch_deg": np.degrees(angle[i]) + alpha[i],
                 "alpha_deg": alpha[i],
                 "reynolds": re[i],

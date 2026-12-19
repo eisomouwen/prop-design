@@ -5,7 +5,7 @@ from xfoil_c import XFoil
 from xfoil_c.model import Airfoil
 
 
-def shape(xx, m):
+def shape(xx, m, gap=None):
     x = (1 - np.cos(np.linspace(0, np.pi, 81))) / 2
     t = (
         5
@@ -18,6 +18,9 @@ def shape(xx, m):
             - 0.1015 * x**4
         )
     )
+    if gap is not None:
+        # Blend the requested normalized full gap over the aft chord.
+        t += (gap / 2 - t[-1]) * x * np.exp(-(1 - x) * (1 / 0.6 - 1))
     coeff = m / np.where(x < 0.4, 0.4, 0.6) ** 2
     camber = m - coeff * (x - 0.4) ** 2
     theta = np.arctan(2 * coeff * (0.4 - x))
@@ -43,14 +46,22 @@ def inertia(foil):
 
 
 def analyze(foil, re, cl):
+    for panels in (160, 180, 140, 200):
+        result = _polar(foil, re, cl, panels)
+        if result is not None:
+            return result
+    raise ValueError(f"Unconverged XFOIL at Re={re:.0f}, CL={cl:.3f}")
+
+
+def _polar(foil, re, cl, panels):
     xf = XFoil()
     xf.print = False
     xf.airfoil = foil
-    xf.repanel()
+    xf.repanel(n_nodes=panels)
     xf.n_crit = 3
     xf.max_iter = 200
     xf.Re = re
     alpha, cd, _, cp, *_ = xf.cl(cl)
     if not np.isfinite([alpha, cd, cp]).all() or cd <= 0:
-        raise ValueError(f"Unconverged XFOIL at Re={re:.0f}, CL={cl:.3f}")
+        return None
     return alpha, cd, cp
