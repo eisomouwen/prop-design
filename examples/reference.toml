@@ -1,0 +1,20 @@
+# Historical design point, illustrative hub envelope
+speed_m_s = 8.0
+thrust_n = 410
+rpm = 1750
+blades = 2
+diameter_mm = 260
+hub_mm = 55
+stations = 12
+profiles = ["2412", "4412", "4415"]
+lift_coefficients = [0.6, 0.8]
+rho = 1000
+viscosity_m2_s = 1.268e-6
+
+# Illustrative local absolute water pressure minus vapour pressure
+pressure_margin_pa = 100000
+
+[taper]
+max_diameter_mm = 30
+half_angle_deg = 3.3
+length_mm = 30

@@ -1,0 +1,84 @@
+"""Planar sections along +X, shaft along +Z. CAD dimensions in mm."""
+
+from math import cos, pi, radians, sin
+
+import cadquery as cq
+import numpy as np
+from xfoil_c import XFoil
+
+
+def section_wire(radius, row, foil):
+    angle = radians(row["pitch_deg"])
+    c = row["chord_mm"]
+    u = (foil.x - 0.5) * c
+    v = foil.y * c
+    y = -u * cos(angle) - v * sin(angle)
+    z = -u * sin(angle) + v * cos(angle)
+    points = [cq.Vector(radius, a, b) for a, b in zip(y, z)]
+    nose = int(np.argmin(foil.x))
+    edges = [
+        cq.Edge.makeSpline(points[: nose + 1]),
+        cq.Edge.makeSpline(points[nose:]),
+        cq.Edge.makeLine(points[-1], points[0]),
+    ]
+    wire = cq.Wire.assembleEdges(edges)
+    row.update(area_mm2=cq.Face.makeFromWires(wire).Area(), perimeter_mm=wire.Length())
+    return wire
+
+
+def build(d, profile, rows):
+    xf = XFoil()
+    xf.print = False
+    xf.naca(profile)
+    xf.repanel()
+    foil = xf.airfoil
+    root = d.hub_mm / 2
+    tip = d.diameter_mm / 2
+    t = d.taper
+    half = t.length_mm / 2
+    # Bury the complete root section inside the hub for a boolean union.
+    start = section_wire(0, rows[0], foil).BoundingBox()
+    width = max(abs(start.ymin), abs(start.ymax))
+    if width >= root or max(abs(start.zmin), abs(start.zmax)) >= half:
+        raise ValueError("Root section too large for hub")
+    inset = (root**2 - width**2) ** 0.5 - 0.25
+    if inset <= t.max_diameter_mm / 2:
+        raise ValueError("Insufficient clearance between root and bore")
+    wires = [section_wire(inset, rows[0], foil)]
+    for row in rows:
+        wire = section_wire(row["radius_mm"], row, foil)
+        box = wire.BoundingBox()
+        if (
+            np.arctan2(max(abs(box.ymin), abs(box.ymax)), row["radius_mm"])
+            >= pi / d.blades
+        ):
+            raise ValueError("Blade exceeds its angular sector")
+        wires.append(wire)
+    wires.append(section_wire(tip + 1, rows[-1], foil))
+    blank = cq.Solid.makeLoft(wires)
+
+    def cylinder(r):
+        return cq.Solid.makeCylinder(r, 2 * d.diameter_mm, (0, 0, -d.diameter_mm))
+
+    blade = blank.intersect(cylinder(tip)).cut(cylinder(root))
+    hub = cq.Solid.makeCylinder(root, 2 * half, (0, 0, -half))
+    body = hub
+    for i in range(d.blades):
+        body = body.fuse(blade.rotate((0, 0, 0), (0, 0, 1), 360 * i / d.blades))
+    bore = cq.Solid.makeCone(
+        t.max_diameter_mm / 2, t.small_mm / 2, 2 * half, (0, 0, -half)
+    )
+    return blade, body.cut(bore)
+
+
+def export_checked(shape, path):
+    if len(shape.Solids()) != 1 or not shape.isValid() or shape.Volume() <= 0:
+        raise ValueError(f"Invalid solid for {path}")
+    shape.exportStep(str(path))
+    check = cq.importers.importStep(str(path))
+    if (
+        check.solids().size() != 1
+        or not check.val().isValid()
+        or not np.isclose(check.val().Volume(), shape.Volume(), rtol=1e-4)
+    ):
+        raise ValueError(f"Failed STEP round trip for {path}")

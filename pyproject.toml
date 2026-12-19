@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prop-design"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "cadquery>=2.5,<3",
+  "numpy>=1.26",
+  "ezdxf>=1.3",
+  "xfoil-c @ git+https://github.com/Maarten88/xfoil-c.git@0fe6ee75822c888c717913f21089d82b96009615",
+]
+
+[project.scripts]
+prop-design = "prop_design.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
