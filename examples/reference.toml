@@ -5,9 +5,12 @@ rpm = 1750
 blades = 2
 diameter_mm = 260
 hub_mm = 55
+hub_length_mm = 44
+panels = 70
+stress_x_mpa = 75
+stress_y_mpa = 75
+thickness_factor = 1.5
 stations = 12
-profiles = ["2412", "4412", "4415"]
-lift_coefficients = [0.6, 0.8]
 rho = 1000
 viscosity_m2_s = 1.268e-6
 

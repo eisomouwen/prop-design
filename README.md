@@ -9,7 +9,8 @@ It has no validated performance or structural rating.
 Wytse de Vries developed the original Python propeller design program that
 inspired this project. His work included an OpenProp-based lifting-line
 optimizer, database-driven airfoil selection and blade bending calculations.
-The current package uses a separate blade-element solver described below.
+The default solver implements his propeller algorithm using vectorized NumPy.
+See [reproducible comparison](validation/README.md) for the numerical checks.
 
 ## Run
 
@@ -34,44 +35,63 @@ from source. The macOS header maps its two C11 initialization primitives to
 pthread_once. No external XFOIL executable or private profile data is required.
 
 Copy the example TOML for each boat. Specify advance speed at the propeller,
-total thrust, RPM, diameter and blade count. Hub length follows taper length.
-The bore narrows along +Z from the large end at −length/2. The angle is measured
-from the shaft axis. Use 1.65° if a drawing specifies a 3.3° included angle.
-The hub is cylindrical with a through taper for friction drive. Bolt hardware,
-seating detail, fillets and machining allowances are outside this model.
+total thrust, RPM, diameter and blade count. Hub length defaults
+to taper length. The 44 mm example hub accommodates the thicker blade roots.
+It centers the 30 mm taper between straight bore extensions of 7 mm at each
+end, each matching its adjacent taper diameter. The bore narrows along +Z.
+The angle is measured from the axis. Confirm the shaft shoulder and bolt
+clearances before adapting the example. There are no fillets, fastener
+details or machining allowances.
+
+## OpenProp and profile selection
+
+The propeller branch follows B. P. Epps, *OpenProp v2.4 Theory Document*
+(2010), as implemented by Wytse. It iterates circulation and wake pitch
+with Wrench influence matrices, hub images, viscous drag and the thrust
+constraint. The Python API also accepts a torque constraint and radial
+axial and swirl inflows in units of advance speed. See `openprop.solve`.
+The original turbine branch is outside this marine propeller package.
+
+The included 6,397-row database was generated independently with xfoil-c
+by `python validation/grid.py`. To use Wytse's original table instead, run
+
+```sh
+prop-design examples/reference.toml --database /path/to/test_naca4_database.csv -o output/wytse
+```
+
+At 200 stations the program derives chord from Reynolds number, filters
+by pressure, chord, thickness, both absolute bending stresses and ±10% lift,
+then averages the ten highest lift-to-drag rows or all survivors if fewer.
+Empty stations stop the design. Both stress limits default to 75 MPa for
+comparison. These are illustrative values. Each limit applies to a bending
+component about a local section axis. Neither is a measured laminate property.
+
+After Gaussian smoothing and thickness scaling, the same continuous NACA
+four-digit sections feed xfoil-c and the CAD loft. Camber peaks at 40% chord.
+The solver rejects unconverged sections and recomputes shear, bending and
+both stresses using the final drag and section inertia. Final pressure
+violations are reported for review. Both example databases flag cavitation
+at the reference point after thickness scaling. Do not use the example for
+manufacture. Predicted thrust can differ from target because final section
+drag and finite-station integration differ from the lifting-line assumptions.
 
 ## Output
 
-- `propeller.step` and `blade.step` contain single solids in mm. Each is
-  reimported and checked for validity, solid count and volume.
-- `design.json` records inputs, candidate failures, predicted shaft power,
-  open-water efficiency, suction and CAD volumes.
-- `sections.csv` lists radial midpoints. Thrust and torque are totals for
-  each annulus across all blades. Pitch is the angle to the rotation plane.
-  The first blade spans +X with its leading edge toward +Y and +Z.
+- `circulation.csv` contains panel radii and widths in m, nondimensional G,
+  induced velocities and speed in m/s, lift in N/m and flow angle in radians.
+- `profiles.csv` records survivor counts, mean polar values, chord in m and
+  candidate stresses in MPa. Final shear is in N, moments in N mm and
+  final X and Y bending components in MPa.
+- `sections.csv` contains final XFOIL data, chord and radius in mm, pitch in
+  degrees and annular loads across all blades.
+- `design.json` includes the database name, predicted performance,
+  convergence, peak stresses and suction. Set pressure_margin_pa to local
+  absolute pressure less vapour pressure.
+- `propeller.step` and `blade.step` are reimported and checked for volume,
+  validity and one solid each. The first blade spans +X with its leading
+  edge toward +Y and +Z.
 - Optional `--cured-mm SURFACE UD` takes measured cured thicknesses per ply
   in mm and writes `ud-blade.dxf`. Use a separate output directory per run.
-
-## Model limits
-
-This implementation uses inverse blade elements with prescribed radial loading.
-It does not reproduce OpenProp's circulation solver. Annular thrust is weighted
-by radius, approximate Prandtl end losses and a low-radius correction, then
-normalized to the specified total. Thus matching requested thrust is by
-construction. Axial induction follows annular momentum. Swirl, chord and
-viscous drag are iterated together using xfoil-c at local Reynolds number.
-Each trial uses one NACA section family and one lift coefficient across the span.
-Failed stations reject the trial. Minimum shaft power among converged trials
-maximizes thrust × advance speed / shaft power for this grid.
-
-Suction is −Cp_min times local dynamic pressure. Set pressure_margin_pa to
-local absolute pressure less vapour pressure. The cavitation flag is a warning
-only and flagged designs can win. The model omits cavitating flow, wake
-variation, structural sizing, motor matching and off-design analysis. Compare
-with independent calculations and measured data before using predictions.
-
-The CAD loft uses planar, mid-chord-centred sections trimmed to hub and tip
-cylinders. Inspect the root and trailing edge before any tooling work.
 
 ## Rolled UD stock
 

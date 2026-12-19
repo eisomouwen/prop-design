@@ -5,12 +5,14 @@ from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import numpy as np
+
+from . import design, solver
 from .config import Design
 from .laminate import blade_pattern
-from .solver import optimize
 
 
-def run(d, output, thickness=None):
+def run(d, output, thickness=None, database=None, *, preliminary=False):
     from .geometry import build, export_checked
 
     output = Path(output)
@@ -18,12 +20,24 @@ def run(d, output, thickness=None):
         raise ValueError(
             "Choose another output directory to avoid mixing designs with an old UD blank"
         )
-    best, rows, trials = optimize(d)
-    blade, prop = build(d, best["naca"], rows)
+    if preliminary:
+        best, rows, trials = solver.optimize(d)
+        tables = {}
+        extra = {"candidates": trials}
+    else:
+        best, rows, audit, line = design.optimize(d, database)
+        tables = {
+            "profiles.csv": audit,
+            "circulation.csv": {
+                k: x for k, x in line.items() if isinstance(x, np.ndarray)
+            },
+        }
+        extra = {"database": Path(database).name if database else "grid.csv"}
+    blade, prop = build(d, best.get("naca"), rows)
     summary = {
         "inputs": asdict(d),
         "selected": best,
-        "candidates": trials,
+        **extra,
         "bore_small_mm": d.taper.small_mm,
         "blade_mm3": blade.Volume(),
         "propeller_mm3": prop.Volume(),
@@ -36,6 +50,11 @@ def run(d, output, thickness=None):
         folder = Path(tmp)
         for name, shape in (("blade", blade), ("propeller", prop)):
             export_checked(shape, folder / f"{name}.step")
+        for name, table in tables.items():
+            with (folder / name).open("w", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(table)
+                writer.writerows(zip(*table.values(), strict=True))
         if thickness:
             blade_pattern(d, rows, *thickness, folder / "ud-blade.dxf")
             summary.update(surface_cured_mm=thickness[0], ud_cured_mm=thickness[1])
@@ -65,7 +84,8 @@ def main():
         metavar=("SURFACE", "UD"),
         help="Measured ply thicknesses for a preliminary one-blade UD blank",
     )
+    parser.add_argument("--database", type=Path, help="NACA polar CSV in Wytse format")
     args = parser.parse_args()
-    result = run(Design.read(args.config), args.output, args.cured_mm)
+    result = run(Design.read(args.config), args.output, args.cured_mm, args.database)
     print(json.dumps(result["selected"], indent=2))
     print(f"Preliminary design only. See {args.output.resolve()}")

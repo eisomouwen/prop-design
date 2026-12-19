@@ -6,8 +6,12 @@ import cadquery as cq
 import numpy as np
 from xfoil_c import XFoil
 
+from .foil import shape
+
 
 def section_wire(radius, row, foil):
+    if "xx" in row:
+        foil = shape(row["xx"], row["camber"])
     angle = radians(row["pitch_deg"])
     c = row["chord_mm"]
     u = (foil.x - 0.5) * c
@@ -27,19 +31,22 @@ def section_wire(radius, row, foil):
 
 
 def build(d, profile, rows):
-    xf = XFoil()
-    xf.print = False
-    xf.naca(profile)
-    xf.repanel()
-    foil = xf.airfoil
+    foil = None
+    if profile:
+        xf = XFoil()
+        xf.print = False
+        xf.naca(profile)
+        xf.repanel()
+        foil = xf.airfoil
     root = d.hub_mm / 2
     tip = d.diameter_mm / 2
     t = d.taper
     half = t.length_mm / 2
+    envelope = (d.hub_length_mm or t.length_mm) / 2
     # Bury the complete root section inside the hub for a boolean union.
     start = section_wire(0, rows[0], foil).BoundingBox()
     width = max(abs(start.ymin), abs(start.ymax))
-    if width >= root or max(abs(start.zmin), abs(start.zmax)) >= half:
+    if width >= root or max(abs(start.zmin), abs(start.zmax)) >= envelope:
         raise ValueError("Root section too large for hub")
     inset = (root**2 - width**2) ** 0.5 - 0.25
     if inset <= t.max_diameter_mm / 2:
@@ -61,13 +68,18 @@ def build(d, profile, rows):
         return cq.Solid.makeCylinder(r, 2 * d.diameter_mm, (0, 0, -d.diameter_mm))
 
     blade = blank.intersect(cylinder(tip)).cut(cylinder(root))
-    hub = cq.Solid.makeCylinder(root, 2 * half, (0, 0, -half))
+    hub = cq.Solid.makeCylinder(root, 2 * envelope, (0, 0, -envelope))
     body = hub
     for i in range(d.blades):
         body = body.fuse(blade.rotate((0, 0, 0), (0, 0, 1), 360 * i / d.blades))
     bore = cq.Solid.makeCone(
         t.max_diameter_mm / 2, t.small_mm / 2, 2 * half, (0, 0, -half)
     )
+    if envelope > half:
+        for z, diameter in [(-envelope, t.max_diameter_mm), (half, t.small_mm)]:
+            bore = bore.fuse(
+                cq.Solid.makeCylinder(diameter / 2, envelope - half, (0, 0, z))
+            )
     return blade, body.cut(bore)
 
 

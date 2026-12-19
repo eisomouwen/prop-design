@@ -26,11 +26,21 @@ class Design:
     diameter_mm: float
     hub_mm: float
     stations: int
-    profiles: list[str]
-    lift_coefficients: list[float]
     rho: float
     viscosity_m2_s: float
+    profiles: tuple[str, ...] = ("2412", "4412", "4415")
+    lift_coefficients: tuple[float, ...] = (0.6, 0.8)
     pressure_margin_pa: float = 100000
+    thickness_factor: float = 1.5
+    hub_length_mm: float | None = None
+    panels: int = 70
+    hub_vortex_ratio: float = 0.5
+    stress_x_mpa: float = 75
+    stress_y_mpa: float = 75
+    min_thickness_mm: float = 0.01
+    root_chord_mm: float = 40
+    max_chord_mm: float = 80
+    min_chord_mm: float = 5
     taper: Taper = Taper()
 
     @classmethod
@@ -40,6 +50,18 @@ class Design:
 
     def __post_init__(self):
         t = self.taper
+        if (
+            self.hub_length_mm is not None
+            and not t.length_mm <= self.hub_length_mm < math.inf
+        ):
+            raise ValueError("Hub length must accommodate the taper")
+        if (
+            type(self.panels) != int
+            or self.panels < 5
+            or not 0 < self.hub_vortex_ratio <= 1
+            or not 0 < self.min_chord_mm <= self.root_chord_mm <= self.max_chord_mm
+        ):
+            raise ValueError("Invalid panel count, vortex radius or chord limits")
         if not (
             0 < t.half_angle_deg < 90
             and 0 < t.small_mm < t.max_diameter_mm < self.hub_mm < self.diameter_mm
@@ -67,6 +89,11 @@ class Design:
             raise ValueError("Provide four-digit NACA profiles and lift coefficients")
         for value in (
             self.pressure_margin_pa,
+            self.thickness_factor,
+            self.stress_x_mpa,
+            self.stress_y_mpa,
+            self.min_thickness_mm,
+            self.max_chord_mm,
             self.speed_m_s,
             self.thrust_n,
             self.rpm,

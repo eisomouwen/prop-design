@@ -28,8 +28,8 @@ def test_bad_input(change):
 
 
 def test_step_and_stock(tmp_path):
-    d = replace(D, profiles=["4412"], lift_coefficients=[0.8])
-    result = run(d, tmp_path, (0.2, 0.15))
+    d = replace(D, hub_length_mm=30, profiles=["4412"], lift_coefficients=[0.8])
+    result = run(d, tmp_path, (0.2, 0.15), preliminary=True)
     assert result["bore_small_mm"] == pytest.approx(26.54, abs=0.01)
     assert 0 < result["selected"]["efficiency"] < 1
     assert result["selected"]["cavitation_risk"]
