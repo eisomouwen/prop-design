@@ -54,14 +54,7 @@ def carbon_ring(d, blade, skin):
     return data
 
 
-def reinforcement(d, blade, prop, skin, ud, folder, data):
-    from .geometry import bore_solid, export_checked
-
-    wrap = bore_solid(d, data["radial_build_mm"]).cut(bore_solid(d))
-    export_checked(wrap, folder / "hub-wrap.step")
-    if prop:
-        remainder = prop.cut(bore_solid(d, data["radial_build_mm"]))
-        export_checked(remainder, folder / "ud-and-skin.step")
+def reinforcement(d, blade, propeller_mm3, skin, ud, data):
     # Total charge includes the covered span. For a failed fit estimate
     # stock only, using the two tangent paths and no fabricated assembly.
     from .patterns import upper_area
@@ -70,5 +63,8 @@ def reinforcement(d, blade, prop, skin, ud, folder, data):
     data.update(
         twill_m2=skin_area / 1e6, twill_dry_g=skin_area * d.layup.twill_g_m2 / 1e6
     )
-    if prop:
-        data["ud_m2"] = (prop.Volume() - data["wrap_mm3"] - skin_area * skin) / ud / 1e6
+    if propeller_mm3 is not None:
+        # The blend lies under the cap, entirely in the two UD charges.
+        if "fillet_mm3" in data:
+            data["fillet_ud_each_mm2"] = data["fillet_mm3"] / (2 * ud)
+        data["ud_m2"] = (propeller_mm3 - data["wrap_mm3"] - skin_area * skin) / ud / 1e6

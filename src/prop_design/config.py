@@ -74,6 +74,8 @@ class Design:
     min_chord_mm: float = 5
     layup: Layup | None = None
     taper: Taper = Taper()
+    include_mold: bool = False
+    root_fillet_mm: float = 0.0
 
     @property
     def flow_mm(self):
@@ -87,6 +89,8 @@ class Design:
         return cls(taper=Taper(**data.pop("taper", {})), **data)
 
     def __post_init__(self):
+        if not math.isfinite(self.root_fillet_mm) or self.root_fillet_mm < 0:
+            raise ValueError("Invalid root fillet radius")
         t = self.taper
         if (
             self.trailing_gap_mm is not None

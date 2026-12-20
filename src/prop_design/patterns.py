@@ -159,12 +159,7 @@ def charge(d, rows, blade, skin, ud, data):
         hub_path_length_mm=2 * half,
         ud_each_m2=trapezoid(2 * y, x) / 1e6,
     )
-    return x, y, half
-
-
-def label(c, x, y, text, size=9, bold=False):
-    c.setFont("Helvetica-Bold" if bold else "Helvetica", size / mm)
-    c.drawString(x, y, text)
+    return x, y
 
 
 def outline(c, points, close=True):
@@ -177,25 +172,26 @@ def outline(c, points, close=True):
     c.drawPath(path)
 
 
-def page(c, w, h, title, sub):
-    c.setPageSize((w * mm, h * mm))
+def page(path, title, boundary):
+    turn = a4_layout(*np.ptp(boundary, axis=0))
+    c = Canvas(str(path), pagesize=(297 * mm, 210 * mm))
+    c.setTitle(title)
     c.scale(mm, mm)
     c.setFillColor(INK)
     c.setStrokeColor(INK)
     c.setLineWidth(0.25)
-    label(c, 12, h - 11, title, 13, True)
-    label(c, 12, h - 17, sub, 8)
-    c.line(12, 10, 112, 10)
-    for x in (12, 112):
-        c.line(x, 8, x, 12)
-    label(c, 116, 9, "100 mm   /   Print at 100%   /   No scaling", 8, True)
-
-
-def guide(c):
+    c.setFont("Helvetica-Bold", 13 / mm)
+    c.drawString(12, 199, title)
+    c.translate(148.5, 102)
+    if turn:
+        c.rotate(90)
+    outline(c, boundary)
     c.setStrokeColor(TEAL)
     c.setFillColor(TEAL)
     c.setDash(2, 1)
     c.setLineWidth(0.18)
+
+    return c
 
 
 def a4_layout(width, height):
@@ -208,68 +204,26 @@ def a4_layout(width, height):
     )
 
 
-def surface_pdf(folder, d, blade, review=False):
+def surface_pdf(folder, d, blade):
     mesh = develop(d, blade)
     boundary = np.concatenate(
         (mesh[:, 0], mesh[-1, 1:], mesh[-2::-1, -1], mesh[0, -2:0:-1])
     )
-    turn = a4_layout(*np.ptp(boundary, axis=0))
-    c = Canvas(str(folder / "surface-ply.pdf"))
-    c.setTitle("Blade surface | 1:1 development")
-    page(
-        c,
-        297,
-        210,
-        "Blade skin    /    " + ("FIT REVIEW ONLY" if review else "Cut one per blade"),
-        f"{d.layup.twill_g_m2:g} gsm twill   /   Upper face only   /   No trim allowance   /   Leading edge at top   /   Lower face UD only",
+    c = page(
+        folder / "surface-ply.pdf",
+        f"Surface ply {d.layup.twill_g_m2:g}grms twill",
+        boundary,
     )
-    c.translate(148.5, 102)
-    if turn:
-        c.rotate(90)
-    outline(c, boundary)
-    guide(c)
-    nose = mesh[:, mesh.shape[1] // 2]
     for sign in (-1, 1):
         c.line(-9, -9 * sign, 9, 9 * sign)
-    label(c, 11, 5, "45 deg", 8)
-    label(c, nose[0, 0] + 2, nose[0, 1] + 2, "ROOT", 8, True)
-    label(c, nose[-1, 0] - 9, nose[-1, 1] + 2, "TIP", 8, True)
-    c.showPage()
     c.save()
 
 
-def ud_pdf(folder, x, y, half, d):
-    # Rotate the long cross-fibre direction onto the page width.
+def ud_pdf(folder, x, y, d):
     points = list(zip(y, x)) + list(zip(-y[::-1], x[::-1]))
-
-    def draw(c):
-        outline(c, points)
-        guide(c)
-        for q in (-half, 0, half):
-            a = np.interp(q, x, y)
-            c.line(-a, q, a, q)
-        for k in (-1, 1):
-            c.line(0, 0, 0, k * (x[-1] - 5))
-            for j in (-1, 1):
-                c.line(0, k * (x[-1] - 5), 3 * j, k * (x[-1] - 10))
-        label(c, 4, 8, "Fibre direction", 9, True)
-        label(c, 4, -8, "Hub centre", 9)
-
-    turn = a4_layout(2 * max(y), 2 * max(x))
-    w, h = 297, 210
-    c = Canvas(str(folder / "ud-plies.pdf"))
-    c.setTitle("Two continuous UD plies | full scale")
-    for name in ("A   /   +Y side", "B   /   -Y side"):
-        page(
-            c,
-            max(w, 297),
-            h,
-            "UD " + name + f"   /   Cut one   /   {d.layup.tow_length_m:g} m winding",
-            f"{d.layup.ud_g_m2:g} gsm   /   {2 * max(x):.1f} mm along fibres   /   {2 * max(y):.1f} mm across   /   Dashed lines mark hub entry, centre and exit",
-        )
-        c.translate(max(w, 297) / 2, h / 2)
-        if turn:
-            c.rotate(90)
-        draw(c)
-        c.showPage()
+    c = page(folder / "ud-plies.pdf", f"UD {d.layup.ud_g_m2:g}grms", points)
+    for k in (-1, 1):
+        c.line(0, 0, 0, k * (x[-1] - 5))
+        for j in (-1, 1):
+            c.line(0, k * (x[-1] - 5), 3 * j, k * (x[-1] - 10))
     c.save()

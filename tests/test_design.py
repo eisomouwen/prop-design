@@ -36,7 +36,7 @@ def test_step_and_stock(tmp_path):
     result = run(d, tmp_path, preliminary=True)
     assert result["bore_small_mm"] == pytest.approx(23.65574)
     assert result["propeller_mm3"] > 0
-    assert (tmp_path / "propeller.step").is_file()
+    assert {p.name for p in tmp_path.glob("*.step")} == {"blade.step", "propeller.step"}
 
 
 def test_reject_unconverged_station(monkeypatch):

@@ -13,7 +13,13 @@ from .laminate import carbon_ring, reinforcement
 
 
 def run(d, output, thickness=None, database=None, *, preliminary=False):
-    from .geometry import assemble, build_blade, export_checked, root_bounds
+    from .geometry import (
+        accurate_volume,
+        assemble,
+        build_blade,
+        export_checked,
+        root_bounds,
+    )
 
     output = Path(output)
     if output.exists() and any(output.iterdir()):
@@ -80,7 +86,7 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         "bore_small_mm": d.taper.small_mm,
         "exposed_blade_mm3": blade.Volume(),
         "reinforcement": data,
-        "propeller_mm3": prop.Volume() if prop else None,
+        "propeller_mm3": accurate_volume(prop) if prop else None,
         "surface_g_m2": d.layup.twill_g_m2 if d.layup else 200,
         "surface_deg": 45,
         "surface_coverage": "upper only",
@@ -92,10 +98,27 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         folder = Path(tmp)
         export_checked(
             full if prop else blade,
-            folder / ("blade.step" if prop else "blade-review.step"),
+            folder / "blade.step",
         )
         if prop:
-            export_checked(prop, folder / "propeller.step")
+            if d.include_mold:
+                # Use the same trimmed STEP surfaces the CAD user receives.
+                import cadquery as cq
+
+                from .mold import export_mold
+
+                export_checked(prop, folder / "propeller.step")
+                export_mold(
+                    d,
+                    cq.importers.importStep(str(folder / "blade.step")).val(),
+                    cq.importers.importStep(str(folder / "propeller.step")).val(),
+                    folder / "propeller.step",
+                )
+                summary["mold"] = (
+                    "Fit study only. Check undercuts before printing. Straight pull interferes on the efoil case."
+                )
+            else:
+                export_checked(prop, folder / "propeller.step")
         for name, table in tables.items():
             with (folder / name).open("w", newline="") as stream:
                 writer = csv.writer(stream)
@@ -104,10 +127,10 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         if thickness:
             from .patterns import charge, surface_pdf, ud_pdf
 
-            reinforcement(d, blade, prop, *thickness, folder, data)
+            reinforcement(d, blade, summary["propeller_mm3"], *thickness, data)
             summary.update(surface_cured_mm=thickness[0], ud_cured_mm=thickness[1])
             try:
-                surface_pdf(folder, d, blade, review=prop is None)
+                surface_pdf(folder, d, blade)
             except ValueError as exc:
                 errors.append(f"Surface ply: {exc}")
             if d.blades == 2:

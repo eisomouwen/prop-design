@@ -38,3 +38,21 @@ def test_efoil_layup():
     assert d.taper.match_root
     assert d.layup.thicknesses == pytest.approx((2 / 9, 0.23))
     assert d.layup.fibre_volume_fraction == 0.5
+
+
+def test_fillet_allowance(monkeypatch):
+    from prop_design import patterns
+    from prop_design.laminate import reinforcement
+
+    d = Design.read(Path(__file__).parents[1] / "examples/efoil.toml")
+    assert d.root_fillet_mm == 0.6
+    with pytest.raises(ValueError, match="fillet"):
+        replace(d, root_fillet_mm=-1)
+    monkeypatch.setattr(patterns, "upper_area", lambda d, blade: 100)
+    base = {"wrap_mm3": 50}
+    rounded = dict(base, fillet_mm3=8)
+    reinforcement(d, None, 1000, *d.layup.thicknesses, base)
+    reinforcement(d, None, 1008, *d.layup.thicknesses, rounded)
+    assert rounded["twill_m2"] == base["twill_m2"]
+    assert rounded["fillet_ud_each_mm2"] == pytest.approx(4 / 0.23)
+    assert rounded["ud_m2"] - base["ud_m2"] == pytest.approx(8 / 0.23e6)

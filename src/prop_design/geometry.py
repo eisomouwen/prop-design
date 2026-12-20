@@ -150,7 +150,50 @@ def assemble(d, blade, extended, data):
     body = hub
     for i in range(d.blades):
         body = body.fuse(blade.rotate((0, 0, 0), (0, 0, 1), 360 * i / d.blades))
+    if d.root_fillet_mm:
+        nominal = body
+        body = blend_roots(d, blade, data)
+        added = accurate_volume(body) - accurate_volume(nominal)
+        if added <= 0:
+            raise ValueError("Root blend did not add material")
+        data["fillet_mm3"] = added
     return blade, body.cut(bore_solid(d))
+
+
+def accurate_volume(solid):
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(solid.wrapped, props, 1e-6)
+    return props.Mass()
+
+
+def blend_roots(d, blade, data):
+    # Allow the rolling ball to travel beyond the end faces before trimming.
+    radius = d.root_fillet_mm
+    large, small = data["carbon_large_mm"] / 2, data["carbon_small_mm"] / 2
+    length = d.taper.length_mm
+    extra = 5 * radius
+    delta = (large - small) * extra / length
+    if large + extra >= d.flow_mm / 2:
+        raise ValueError("Insufficient covered span for root blend")
+    body = cq.Solid.makeCone(
+        large + delta, small - delta, length + 2 * extra, (0, 0, -length / 2 - extra)
+    ).rotate((0, 0, 0), (0, 0, 1), 180 / d.blades)
+    for i in range(d.blades):
+        body = body.fuse(blade.rotate((0, 0, 0), (0, 0, 1), 360 * i / d.blades))
+    body = body.Solids()[0]
+    cone = next(f for f in body.Faces() if f.geomType() == "CONE")
+    edges = [e for e in cone.Edges() if e.geomType() == "BSPLINE"]
+    body = body.fillet(radius, edges)
+    for sign in (-1, 1):
+        body = body.cut(
+            cq.Solid.makeCylinder(
+                large + extra, extra + 1, (0, 0, sign * length / 2), (0, 0, sign)
+            )
+        )
+    return body
 
 
 def bore_solid(d, offset=0):

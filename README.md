@@ -70,6 +70,13 @@ The current model continues the inner foil under the cap without reducing
 its axial dimensions. A fit error suppresses the complete propeller export.
 Changing the covered fibre path requires a separate structural transition.
 
+Set `root_fillet_mm` to blend the blade into the carbon hub (default 0,
+efoil 0.6 mm). The fillet belongs to the assembly. The standalone blade
+stops at the nominal hub. The mold uses the blended propeller. The extra
+volume is shared equally by the UD blanks in their central region, with
+no change to exposed twill or tow. The section stress model does not
+resolve local stress at the fillet.
+
 ## OpenProp and profile selection
 
 The propeller branch follows B. P. Epps, *OpenProp v2.4 Theory Document*
@@ -123,17 +130,25 @@ drag and finite-station integration differ from the lifting-line assumptions.
   convergence, peak stresses and suction. Set pressure_margin_pa to local
   absolute pressure less vapour pressure.
 - A passing fit produces `propeller.step` and `blade.step`. A failed fit
-  produces only `blade-review.step` for the exposed blade. STEP exports are
-  reimported and checked for volume, validity and one solid each.
-- `hub-wrap.step` represents the single winding. When the complete solid
-  exists, `ud-and-skin.step` contains the rest of the material.
+  produces only `blade.step` for the exposed blade. STEP exports are
+  reimported and checked for volume and validity.
+- For two blades, set `include_mold = true` as in the efoil example to
+  export a four-body assembly in `propeller.step`. Hide the top mold (+Y)
+  to see the propeller and plug. The block extends 8 mm beyond the tips
+  and at least 6 mm beyond the other faces. The tapered plug extends to
+  the ends of the block. The cavity uses nominal dimensions without print
+  compensation. Set the flag to false for a standalone propeller.
+
+  **Fit study only.** The efoil cavity locks near the roots and tips on a
+  straight pull. Do not print as a reusable rigid mold. Run
+  `python validation/mold_pull.py output/propeller.step` to check for
+  collisions at 2 and 6 mm opening after plug removal. This is a sampled
+  check and cannot certify release.
 - `surface-ply.pdf` develops only the exposed blade skin. It uses a
   triangulated surface and local rigid fits to minimise stretch. Cut one 45° twill ply per
   blade for the upper face only. The lower face is entirely UD. There is no trim allowance or hub
   skin. Double curvature means some distortion is unavoidable.
-- `ud-plies.pdf` contains one continuous tip-to-tip blank per page for the
-  two opposite paths around the cone. Volume and path estimates on a
-  failed assembly are diagnostic only.
-- Each pattern must fit on a single landscape A4 page at 1:1, including
-  the page margins and scale bar. Oversized patterns raise an error and
-  are never tiled or rescaled. Verify the 100 mm scale before use.
+- `ud-plies.pdf` provides one template for both identical blanks. Cut two
+  and route them tip to tip on opposite sides of the cone.
+- Dashed lines indicate fibre directions. Print both landscape A4 PDFs
+  at 100% without scaling. Oversized patterns raise an error.
