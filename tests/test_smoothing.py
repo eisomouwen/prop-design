@@ -31,3 +31,10 @@ def test_validation_inputs():
     assert np.linalg.norm(foil.coords[0] - foil.coords[-1]) * 25 == pytest.approx(0.5)
     with pytest.raises(ValueError, match="smoothing"):
         replace(d, smoothing="other")
+
+
+def test_efoil_layup():
+    d = Design.read(Path(__file__).parents[1] / "examples/efoil.toml")
+    assert d.taper.match_root
+    assert d.layup.thicknesses == pytest.approx((2 / 9, 0.23))
+    assert d.layup.fibre_volume_fraction == 0.5

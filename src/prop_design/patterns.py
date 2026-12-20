@@ -14,7 +14,7 @@ INK = "#142B40"
 TEAL = "#007C80"
 
 
-def develop(d, blade):
+def upper_mesh(d, blade):
     """Intersect the untrimmed skin with radial cylinders and unwrap each strip."""
     root, tip = d.flow_mm / 2, d.diameter_mm / 2
     face = max(blade.Faces(), key=lambda f: f.Area())
@@ -31,9 +31,33 @@ def develop(d, blade):
             for r, p in zip(rr.T, points.transpose(1, 0, 2))
         ]
     ).transpose(2, 0, 1)
-    # Keep both faces joined at the leading edge. Minimise local distortion
-    # rather than stretching every spanwise line to the longest one.
-    return flatten(strips[::2, ::4])
+    # First half of the profile runs from upper trailing edge to nose.
+    return strips[:, : strips.shape[1] // 2 + 1]
+
+
+def upper_area(d, blade):
+    mesh = upper_mesh(d, blade)
+    a = mesh[:-1, :-1]
+    b = mesh[1:, :-1]
+    c = mesh[1:, 1:]
+    e = mesh[:-1, 1:]
+    return np.linalg.norm(np.cross(c - a, e - b), axis=2).sum() / 2
+
+
+def develop(d, blade):
+    # Avoid skinny triangles at the clustered cosine-spaced endpoints.
+    grid = []
+    for strip in upper_mesh(d, blade)[::2]:
+        distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(strip, axis=0), axis=1))]
+        grid.append(
+            np.column_stack(
+                [
+                    np.interp(np.linspace(0, distance[-1], 41), distance, v)
+                    for v in strip.T
+                ]
+            )
+        )
+    return flatten(np.array(grid))
 
 
 def flatten(mesh):
@@ -68,7 +92,8 @@ def flatten(mesh):
     ).tocsr()[:, 1:]
     rhs = diff.T.multiply(weights.ravel()).tocsr()
     solve = factorized((rhs @ diff).tocsc())
-    rotations = np.ones(len(u), complex)
+    # The second triangle starts at the opposite corner of each quad.
+    rotations = np.repeat(np.array([1, -1], complex), len(a))
     for _ in range(60):
         b = rhs @ (edges * rotations[:, None]).ravel()
         z = solve(b.real) + 1j * solve(b.imag)
@@ -98,12 +123,12 @@ def charge(d, rows, blade, skin, ud, data):
     half = sqrt(root**2 - route**2) + route * (pi / 2 - acos(route / root))
     s = np.linspace(0, d.diameter_mm / 2 - root, 241)
     radii = np.array([row["radius_mm"] for row in rows])
-    areas = np.array([row["area_mm2"] - row["perimeter_mm"] * skin for row in rows])
+    areas = np.array([row["area_mm2"] - row["upper_arc_mm"] * skin for row in rows])
     if min(areas) <= 0:
         raise ValueError("No room for UD at this skin thickness")
     a = PchipInterpolator(radii, areas)(np.clip(s + root, *radii[[0, -1]]))
     # One half of the section in each ply. Normalize to the actual blade volume.
-    exposed = max(f.Area() for f in blade.Faces())
+    exposed = data["twill_m2"] * 1e6 / d.blades
     net = blade.Volume() - skin * exposed
     width = a * net / (2 * ud * trapezoid(a, s))
     if net <= 0:
@@ -196,7 +221,7 @@ def surface_pdf(folder, d, blade, review=False):
         297,
         210,
         "Blade skin    /    " + ("FIT REVIEW ONLY" if review else "Cut one per blade"),
-        f"{d.layup.twill_g_m2:g} gsm twill   /   Net blade surface only   /   No trim allowance   /   Dashed line follows the nose",
+        f"{d.layup.twill_g_m2:g} gsm twill   /   Upper face only   /   No trim allowance   /   Leading edge at top   /   Lower face UD only",
     )
     c.translate(148.5, 102)
     if turn:
@@ -204,7 +229,6 @@ def surface_pdf(folder, d, blade, review=False):
     outline(c, boundary)
     guide(c)
     nose = mesh[:, mesh.shape[1] // 2]
-    outline(c, nose, False)
     for sign in (-1, 1):
         c.line(-9, -9 * sign, 9, 9 * sign)
     label(c, 11, 5, "45 deg", 8)

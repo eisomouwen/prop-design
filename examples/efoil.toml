@@ -15,3 +15,12 @@ rho = 1000
 viscosity_m2_s = 1.268e-6
 # Wytse notebook h=1 m
 pressure_margin_pa = 108582
+
+[taper]
+match_root = true
+overhang_mm = 3
+
+[layup]
+tow_length_m = 1
+fibre_volume_fraction = 0.50
+ud_cured_mm = 0.23

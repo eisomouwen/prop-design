@@ -47,9 +47,16 @@ hub and 3.3 degree half-angle gives a 26.654 to 23.656 mm bore with
 23 mm nominal contact. The overhang is measured beyond the shaft's small
 end. The model does not check tolerances, preload or thread engagement.
 
+In `examples/efoil.toml`, `match_root = true` sizes both cone and hub
+to the axial extent of the unscaled covered root, rounded up to 0.01 mm.
+The blade is centred axially. The 3 mm overhang reduces contact length.
+This case uses the historical 37.438 mm flow diameter inferred from STEP.
+
 The reinforcement starts with one 1 m length of 12K tow. Its volume is
 represented as an equivalent uniform layer over the conical bore. The
-calculation assumes 800 tex, 1.80 g/cm³ fibre density and 60% fibre volume.
+calculation assumes 800 tex, 1.80 g/cm³ fibre density and the configured fibre volume fraction.
+The efoil case uses 50% and an explicit 0.23 mm cured UD thickness.
+The 200 gsm twill thickness is calculated separately (0.222 mm).
 Each continuous UD path carries half of the inner foil area remaining
 after subtracting the twill. Dividing this area by the axial hub length
 gives the estimated radial UD build on each flank. This is a material budget,
@@ -121,8 +128,8 @@ drag and finite-station integration differ from the lifting-line assumptions.
 - `hub-wrap.step` represents the single winding. When the complete solid
   exists, `ud-and-skin.step` contains the rest of the material.
 - `surface-ply.pdf` develops only the exposed blade skin. It uses a
-  triangulated surface and local rigid fits to minimise stretch. The two
-  sides join along the leading edge. There is no trim allowance or hub
+  triangulated surface and local rigid fits to minimise stretch. Cut one 45° twill ply per
+  blade for the upper face only. The lower face is entirely UD. There is no trim allowance or hub
   skin. Double curvature means some distortion is unavoidable.
 - `ud-plies.pdf` contains one continuous tip-to-tip blank per page for the
   two opposite paths around the cone. Volume and path estimates on a

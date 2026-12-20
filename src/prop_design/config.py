@@ -9,11 +9,13 @@ class Taper:
     overhang_mm: float = 3.0
     half_angle_deg: float = 3.3
     length_mm: float = 26
+    match_root: bool = False
+    shaft_length_mm: float = 26
 
     @property
     def max_diameter_mm(self):
         # Shaft drawing: diameter 27 at z=0, taper ends at z=26.
-        start = 26.0 + self.overhang_mm - self.length_mm
+        start = self.shaft_length_mm + self.overhang_mm - self.length_mm
         return 27.0 - 2 * start * math.tan(math.radians(self.half_angle_deg))
 
     @property
@@ -29,19 +31,20 @@ class Layup:
     tow_tex: float = 800
     fibre_volume_fraction: float = 0.60
     density_g_cm3: float = 1.80
+    ud_cured_mm: float | None = None
     ud_g_m2: float = 200
     twill_g_m2: float = 200
 
     def __post_init__(self):
         if not 0 < self.fibre_volume_fraction < 1 or any(
-            not 0 < x < math.inf for x in vars(self).values()
+            not 0 < x < math.inf for x in vars(self).values() if x is not None
         ):
             raise ValueError("Check layup inputs and fibre volume fraction")
 
     @property
     def thicknesses(self):
         scale = 1000 * self.density_g_cm3 * self.fibre_volume_fraction
-        return self.twill_g_m2 / scale, self.ud_g_m2 / scale
+        return self.twill_g_m2 / scale, self.ud_cured_mm or self.ud_g_m2 / scale
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,7 @@ class Design:
             raise ValueError("Invalid trailing gap")
         if self.smoothing not in ("gaussian", "wytse"):
             raise ValueError("smoothing must be gaussian or wytse")
-        if not (0 <= t.overhang_mm < t.length_mm <= 26 + t.overhang_mm):
+        if not (0 <= t.overhang_mm < t.length_mm <= t.shaft_length_mm + t.overhang_mm):
             raise ValueError(
                 "Taper must start on the shaft and leave positive engagement"
             )

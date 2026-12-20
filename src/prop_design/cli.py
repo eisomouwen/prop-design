@@ -1,7 +1,7 @@
 import argparse
 import csv
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -38,6 +38,22 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         }
         extra = {"database": Path(database).name if database else "grid.csv"}
     blade, extended = build_blade(d, best.get("naca"), rows)
+    if d.taper.match_root:
+        import cadquery as cq
+
+        # Include the covered root. Round outwards to 0.01 mm for CAD clearance.
+        covered_root = extended.intersect(
+            cq.Solid.makeCylinder(
+                d.flow_mm / 2, 2 * d.diameter_mm, (0, 0, -d.diameter_mm)
+            )
+        )
+        bbox = covered_root.BoundingBox()
+        lo, hi = bbox.zmin, bbox.zmax
+        length = float(np.ceil((hi - lo) * 100) / 100)
+        d = replace(d, taper=replace(d.taper, length_mm=length, shaft_length_mm=length))
+        shift = (0, 0, -(lo + hi) / 2)
+        blade = blade.translate(shift)
+        extended = extended.translate(shift)
     data = carbon_ring(d, blade, thickness[0] if thickness else 0)
     covered = (d.flow_mm - data["carbon_large_mm"]) / 2
     if not preliminary:
@@ -67,6 +83,7 @@ def run(d, output, thickness=None, database=None, *, preliminary=False):
         "propeller_mm3": prop.Volume() if prop else None,
         "surface_g_m2": d.layup.twill_g_m2 if d.layup else 200,
         "surface_deg": 45,
+        "surface_coverage": "upper only",
         "screening_only": True,
         "analysis_scope": "Nominal solver sections before CAD fairing",
     }

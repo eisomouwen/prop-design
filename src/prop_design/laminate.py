@@ -35,9 +35,11 @@ def carbon_ring(d, blade, skin):
     face = max(blade.Faces(), key=lambda f: f.Area())
     section = section_points(face, d.flow_mm / 2)
     y, z = section[:, 1:].T
-    perimeter = np.linalg.norm(section - np.roll(section, 1, axis=0), axis=1).sum()
+    upper_arc = np.linalg.norm(
+        np.diff(section[: len(section) // 2 + 1], axis=0), axis=1
+    ).sum()
     area = abs(y @ np.roll(z, 1) - z @ np.roll(y, 1)) / 2
-    net = area - perimeter * skin
+    net = area - upper_arc * skin
     if net <= 0:
         raise ValueError("No space for UD at blade root")
     radial = net / (2 * d.taper.length_mm)
@@ -62,7 +64,9 @@ def reinforcement(d, blade, prop, skin, ud, folder, data):
         export_checked(remainder, folder / "ud-and-skin.step")
     # Total charge includes the covered span. For a failed fit estimate
     # stock only, using the two tangent paths and no fabricated assembly.
-    skin_area = d.blades * max(f.Area() for f in blade.Faces())
+    from .patterns import upper_area
+
+    skin_area = d.blades * upper_area(d, blade)
     data.update(
         twill_m2=skin_area / 1e6, twill_dry_g=skin_area * d.layup.twill_g_m2 / 1e6
     )

@@ -108,6 +108,9 @@ def build_blade(d, profile, rows):
         y, z = section[:, 1:].T
         row.update(
             area_mm2=abs(y @ np.roll(z, 1) - z @ np.roll(y, 1)) / 2,
+            upper_arc_mm=np.linalg.norm(
+                np.diff(section[: len(section) // 2 + 1], axis=0), axis=1
+            ).sum(),
             perimeter_mm=np.linalg.norm(np.diff(section, axis=0), axis=1).sum()
             + np.linalg.norm(section[-1] - section[0]),
         )
